@@ -11,6 +11,14 @@ import type {
 } from "./types";
 import { computeCost, QUOTE_TTL_MS, MAX_ACTIVE_JOBS } from "./pricing";
 import { STYLE_OPTIONS as STYLES, SETTING_OPTIONS as SETTINGS } from "./options";
+import {
+  createImageTask,
+  editImageTask,
+  createVideoTask,
+  getTask as getProviderTask,
+  waitForTask,
+  type SpicyTaskData,
+} from "./spicyapi";
 
 // --- Seed templates -------------------------------------------------------
 // Sample art is a placeholder gradient (`swatch`), standing in for an
@@ -261,14 +269,10 @@ function hashOutcome(jobId: string): "ready" | "rejected" | "failed" {
   return "failed"; // ~8%
 }
 
-export function countActiveJobs(principalId: string): number {
-  let n = 0;
-  for (const job of db.jobs.values()) {
-    if (job.principalId !== principalId) continue;
-    const resolved = tickJob(job);
-    if (!["ready", "rejected", "failed"].includes(resolved.status)) n += 1;
-  }
-  return n;
+export async function countActiveJobs(principalId: string): Promise<number> {
+  const jobs = [...db.jobs.values()].filter((j) => j.principalId === principalId);
+  const resolved = await Promise.all(jobs.map((job) => refreshJob(job)));
+  return resolved.filter((j) => !["ready", "rejected", "failed"].includes(j.status)).length;
 }
 
 export type CreateJobError =
@@ -278,16 +282,16 @@ export type CreateJobError =
   | { code: "insufficient_funds"; deficit: number }
   | { code: "rate_limited" };
 
-export function createJob(
+export async function createJob(
   principalId: string,
   quoteId: string,
   idempotencyKey?: string,
-): { job: Job } | { error: CreateJobError } {
+): Promise<{ job: Job } | { error: CreateJobError }> {
   if (idempotencyKey) {
     const existingId = db.idempotency.get(`${principalId}:${idempotencyKey}`);
     if (existingId) {
       const existing = db.jobs.get(existingId);
-      if (existing) return { job: tickJob(existing) };
+      if (existing) return { job: await refreshJob(existing) };
     }
   }
 
@@ -297,7 +301,7 @@ export function createJob(
 
   const principal = getOrCreateGuest(principalId);
   const limit = MAX_ACTIVE_JOBS[principal.kind];
-  if (countActiveJobs(principalId) >= limit) return { error: { code: "rate_limited" } };
+  if ((await countActiveJobs(principalId)) >= limit) return { error: { code: "rate_limited" } };
 
   if (!quote.usesTrial && principal.balance < quote.cost) {
     return { error: { code: "insufficient_funds", deficit: quote.cost - principal.balance } };
@@ -340,10 +344,100 @@ export function createJob(
   db.quotes.delete(quoteId);
   if (idempotencyKey) db.idempotency.set(`${principalId}:${idempotencyKey}`, job.id);
 
+  if (providerEnabled()) {
+    // Dispatch is fire-and-forget: the worker submits async and later polls
+    // (via refreshJob) mutate this same job object in place.
+    void dispatchToProvider(job).catch((err) => {
+      console.error("[spicyapi] unexpected dispatch failure", job.id, err);
+    });
+  }
+
   return { job };
 }
 
-function settleJob(job: Job, outcome: "ready" | "rejected" | "failed") {
+// --- SpicyAPI provider wiring -----------------------------------------------
+// When SPICYAPI_API_KEY is unset, jobs fall back to the time-based simulation
+// below (tickJob) so the app keeps working without a provider account.
+
+function providerEnabled(): boolean {
+  return Boolean(process.env.SPICYAPI_API_KEY);
+}
+
+async function generateOpeningFrame(job: Job): Promise<string> {
+  const created = await createImageTask(
+    { prompt: job.prompt, aspectRatio: job.ratio },
+    `${job.id}-frame`,
+  );
+  const frame = await waitForTask(created.id, { timeoutMs: 90_000 });
+  const url = frame.output?.[0]?.url;
+  if (frame.state !== "completed" || !url) {
+    throw new Error("Could not generate a source image to animate.");
+  }
+  return url;
+}
+
+async function createProviderTask(job: Job): Promise<SpicyTaskData> {
+  const sourceAsset = job.sourceAssetId ? getAsset(job.sourceAssetId) : undefined;
+  if (job.sourceAssetId && !sourceAsset?.url) {
+    throw new Error("Source asset has no generated file to reuse.");
+  }
+
+  if (job.mode === "image") {
+    return sourceAsset?.url
+      ? editImageTask({ prompt: job.prompt, imageUrls: [sourceAsset.url] }, job.id)
+      : createImageTask({ prompt: job.prompt, aspectRatio: job.ratio }, job.id);
+  }
+
+  const imageUrl = sourceAsset?.url ?? (await generateOpeningFrame(job));
+  return createVideoTask(
+    {
+      prompt: job.prompt,
+      imageUrl,
+      resolution: job.resolution,
+      durationSeconds: job.duration,
+      generationMode: "cost", // matches the PRD's budgeted per-second pricing tier
+    },
+    job.id,
+  );
+}
+
+async function dispatchToProvider(job: Job): Promise<void> {
+  try {
+    const task = await createProviderTask(job);
+    job.providerTaskId = task.id;
+    job.providerModel = task.model;
+    job.status = "processing";
+    job.updatedAt = Date.now();
+  } catch (err) {
+    console.error("[spicyapi] dispatch failed", job.id, err);
+    settleJob(job, "failed");
+  }
+}
+
+/** Refreshes a job's status, from the real provider when configured, else the simulation. */
+async function refreshJob(job: Job): Promise<Job> {
+  if (["ready", "rejected", "failed"].includes(job.status)) return job;
+  if (!providerEnabled()) return tickJob(job);
+  if (!job.providerTaskId) return job; // dispatch still in flight
+
+  try {
+    const task = await getProviderTask(job.providerTaskId);
+    if (task.state === "completed") {
+      settleJob(job, "ready", task.output?.[0]?.url);
+    } else if (task.state === "failed" || task.state === "expired") {
+      settleJob(job, "failed");
+    } else if (job.status !== "processing") {
+      job.status = "processing";
+      job.updatedAt = Date.now();
+    }
+  } catch (err) {
+    // Transient network/API error: leave status as-is, the next poll retries.
+    console.error("[spicyapi] status poll failed", job.id, err);
+  }
+  return job;
+}
+
+function settleJob(job: Job, outcome: "ready" | "rejected" | "failed", resultUrl?: string) {
   job.status = outcome;
   job.updatedAt = Date.now();
 
@@ -357,6 +451,7 @@ function settleJob(job: Job, outcome: "ready" | "rejected" | "failed") {
       kind: job.mode,
       title: job.templateId ? `From ${getTemplate(job.templateId)?.title ?? "template"}` : "Custom creation",
       swatch: job.templateId ? getTemplate(job.templateId)?.swatch ?? "from-slate-500 to-slate-700" : "from-slate-500 to-slate-700",
+      url: resultUrl,
       ratio: job.ratio,
       resolution: job.resolution,
       duration: job.mode === "video" ? job.duration : undefined,
@@ -425,17 +520,16 @@ export function tickJob(job: Job): Job {
   return job;
 }
 
-export function getJob(id: string): Job | undefined {
+export async function getJob(id: string): Promise<Job | undefined> {
   const job = db.jobs.get(id);
   if (!job) return undefined;
-  return tickJob(job);
+  return refreshJob(job);
 }
 
-export function listJobs(principalId: string): Job[] {
-  return [...db.jobs.values()]
-    .filter((j) => j.principalId === principalId)
-    .map((j) => tickJob(j))
-    .sort((a, b) => b.createdAt - a.createdAt);
+export async function listJobs(principalId: string): Promise<Job[]> {
+  const jobs = [...db.jobs.values()].filter((j) => j.principalId === principalId);
+  const refreshed = await Promise.all(jobs.map((j) => refreshJob(j)));
+  return refreshed.sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export function retryJob(jobId: string): void {
@@ -523,8 +617,9 @@ export function listReports(): Report[] {
   return [...db.reports].sort((a, b) => b.createdAt - a.createdAt);
 }
 
-export function listAllJobsForAdmin(): Job[] {
-  return [...db.jobs.values()].map(tickJob).sort((a, b) => b.createdAt - a.createdAt);
+export async function listAllJobsForAdmin(): Promise<Job[]> {
+  const refreshed = await Promise.all([...db.jobs.values()].map((j) => refreshJob(j)));
+  return refreshed.sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export function listAllTemplatesForAdmin(): Template[] {

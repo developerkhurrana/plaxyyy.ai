@@ -74,6 +74,8 @@ export interface Job {
   status: JobStatus;
   failureReason?: string;
   resultAssetId?: string;
+  providerTaskId?: string;
+  providerModel?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -89,6 +91,7 @@ export interface Asset {
   kind: AssetKind;
   title: string;
   swatch: string;
+  url?: string; // real generated media URL from the provider; absent in simulated/demo mode
   ratio: Ratio;
   resolution: Resolution;
   duration?: Duration;

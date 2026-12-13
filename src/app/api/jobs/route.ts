@@ -4,7 +4,7 @@ import { requirePrincipal } from "@/lib/session";
 
 export async function GET() {
   const principal = await requirePrincipal();
-  const jobs = listJobs(principal.id);
+  const jobs = await listJobs(principal.id);
   return NextResponse.json({ items: jobs });
 }
 
@@ -14,7 +14,7 @@ export async function POST(req: Request) {
 
   const principal = await requirePrincipal();
   const idempotencyKey = req.headers.get("Idempotency-Key") ?? undefined;
-  const result = createJob(principal.id, body.quoteId, idempotencyKey);
+  const result = await createJob(principal.id, body.quoteId, idempotencyKey);
 
   if ("error" in result) {
     switch (result.error.code) {
