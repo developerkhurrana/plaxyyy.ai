@@ -1,0 +1,55 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { CREDIT_PACKS } from "@/lib/pricing";
+
+export default function CheckoutPage() {
+  const router = useRouter();
+
+  async function start(packId: string) {
+    const res = await fetch("/api/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ packId }),
+    });
+    const data = await res.json();
+    router.push(`${data.checkoutUrl}&returnTo=${encodeURIComponent("/account")}`);
+  }
+
+  return (
+    <div className="max-w-xl mx-auto px-4 py-6 space-y-5">
+      <h1 className="text-xl font-semibold">Buy credits</h1>
+      <p className="text-sm text-neutral-400">
+        Credits never auto-renew. Unsuccessful generations are returned to your balance
+        automatically; provider-billed failures outside our control are described in Terms.
+      </p>
+
+      <div className="space-y-3">
+        {CREDIT_PACKS.map((pack) => (
+          <div
+            key={pack.id}
+            className="rounded-xl border border-neutral-800 bg-neutral-900 p-4 flex items-center justify-between"
+          >
+            <div>
+              <p className="font-semibold">{pack.credits} credits</p>
+              <p className="text-xs text-neutral-400">
+                ₹{pack.amountInr} · INR · 1 credit = ₹1 · credits do not expire
+              </p>
+            </div>
+            <button
+              onClick={() => start(pack.id)}
+              className="rounded-lg bg-pink-500 hover:bg-pink-400 text-neutral-950 font-semibold px-4 py-2"
+            >
+              Continue
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <p className="text-[11px] text-neutral-500">
+        Refunds follow the terms shown at checkout. Payment is processed by a hosted
+        payment provider; this prototype simulates that step.
+      </p>
+    </div>
+  );
+}

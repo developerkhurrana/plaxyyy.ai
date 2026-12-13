@@ -1,0 +1,208 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { Job, Report, Template } from "@/lib/types";
+
+export function AdminView() {
+  const [authed, setAuthed] = useState<boolean | null>(null);
+  const [passcode, setPasscode] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  async function checkAuth() {
+    const res = await fetch("/api/admin/templates");
+    setAuthed(res.ok);
+  }
+
+  useEffect(() => {
+    checkAuth();
+  }, []);
+
+  async function login(e: React.FormEvent) {
+    e.preventDefault();
+    setLoginError(null);
+    const res = await fetch("/api/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ passcode }),
+    });
+    if (res.ok) {
+      setAuthed(true);
+    } else {
+      setLoginError("Incorrect passcode.");
+    }
+  }
+
+  if (authed === null) return <div className="px-4 py-10 text-neutral-400">Loading…</div>;
+
+  if (!authed) {
+    return (
+      <div className="max-w-sm mx-auto px-4 py-16 space-y-4">
+        <h1 className="text-xl font-semibold">Admin sign-in</h1>
+        <p className="text-xs text-neutral-500">
+          Prototype passcode gate standing in for role-restricted admin auth. Passcode:
+          admin123.
+        </p>
+        <form onSubmit={login} className="space-y-3">
+          <input
+            type="password"
+            value={passcode}
+            onChange={(e) => setPasscode(e.target.value)}
+            placeholder="Passcode"
+            className="w-full rounded-lg bg-neutral-900 border border-neutral-700 p-2.5 text-sm"
+          />
+          {loginError && <p className="text-xs text-red-400">{loginError}</p>}
+          <button className="w-full rounded-lg bg-pink-500 text-neutral-950 font-semibold py-2.5">
+            Sign in
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  return <AdminPanel />;
+}
+
+function AdminPanel() {
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [reports, setReports] = useState<Report[]>([]);
+  const [adjustPrincipal, setAdjustPrincipal] = useState("");
+  const [adjustAmount, setAdjustAmount] = useState("");
+  const [adjustReason, setAdjustReason] = useState("");
+  const [adjustStatus, setAdjustStatus] = useState<string | null>(null);
+
+  async function loadAll() {
+    const [t, j, r] = await Promise.all([
+      fetch("/api/admin/templates").then((res) => res.json()),
+      fetch("/api/admin/jobs").then((res) => res.json()),
+      fetch("/api/admin/reports").then((res) => res.json()),
+    ]);
+    setTemplates(t.items);
+    setJobs(j.items);
+    setReports(r.items);
+  }
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  async function toggleTemplate(id: string, disabled: boolean) {
+    await fetch("/api/admin/templates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, disabled: !disabled }),
+    });
+    loadAll();
+  }
+
+  async function submitAdjustment(e: React.FormEvent) {
+    e.preventDefault();
+    setAdjustStatus(null);
+    const res = await fetch("/api/admin/credits", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        principalId: adjustPrincipal,
+        amount: Number(adjustAmount),
+        reason: adjustReason,
+      }),
+    });
+    setAdjustStatus(res.ok ? "Adjustment recorded." : "Failed — check inputs.");
+    if (res.ok) {
+      setAdjustPrincipal("");
+      setAdjustAmount("");
+      setAdjustReason("");
+    }
+  }
+
+  return (
+    <div className="max-w-4xl mx-auto px-4 py-6 space-y-8">
+      <h1 className="text-xl font-semibold">Admin</h1>
+
+      <section className="space-y-3">
+        <h2 className="font-medium text-neutral-200">Templates — pricing version {`v1-2026-12-13`}</h2>
+        <div className="space-y-2">
+          {templates.map((t) => (
+            <div key={t.id} className="flex items-center justify-between rounded-lg border border-neutral-800 p-3 text-sm">
+              <span>
+                {t.title} <span className="text-neutral-500">({t.category})</span>
+              </span>
+              <button
+                onClick={() => toggleTemplate(t.id, Boolean(t.disabled))}
+                className={`text-xs px-3 py-1 rounded-full border ${
+                  t.disabled ? "border-emerald-700 text-emerald-400" : "border-amber-700 text-amber-400"
+                }`}
+              >
+                {t.disabled ? "Enable" : "Pause"}
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-medium text-neutral-200">Job lookup</h2>
+        <div className="space-y-1 max-h-72 overflow-y-auto text-xs">
+          {jobs.map((j) => (
+            <div key={j.id} className="flex justify-between border-b border-neutral-900 py-1.5">
+              <span className="text-neutral-400">
+                {j.id} · {j.principalId.slice(0, 10)} · {j.mode}
+              </span>
+              <span>{j.status}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-medium text-neutral-200">Abuse reports</h2>
+        {reports.length === 0 ? (
+          <p className="text-xs text-neutral-500">No reports.</p>
+        ) : (
+          <div className="space-y-1 text-xs">
+            {reports.map((r) => (
+              <div key={r.id} className="flex justify-between border-b border-neutral-900 py-1.5">
+                <span className="text-neutral-400">
+                  {r.id} · asset {r.assetId} · {r.reason}
+                </span>
+                <span>{r.status}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-medium text-neutral-200">Audited credit adjustment</h2>
+        <form onSubmit={submitAdjustment} className="grid sm:grid-cols-3 gap-2">
+          <input
+            value={adjustPrincipal}
+            onChange={(e) => setAdjustPrincipal(e.target.value)}
+            placeholder="Principal ID"
+            required
+            className="rounded-lg bg-neutral-900 border border-neutral-700 p-2 text-sm sm:col-span-1"
+          />
+          <input
+            value={adjustAmount}
+            onChange={(e) => setAdjustAmount(e.target.value)}
+            placeholder="Amount (+/-)"
+            type="number"
+            required
+            className="rounded-lg bg-neutral-900 border border-neutral-700 p-2 text-sm"
+          />
+          <input
+            value={adjustReason}
+            onChange={(e) => setAdjustReason(e.target.value)}
+            placeholder="Reason"
+            required
+            className="rounded-lg bg-neutral-900 border border-neutral-700 p-2 text-sm"
+          />
+          <button className="sm:col-span-3 rounded-lg bg-pink-500 text-neutral-950 font-semibold py-2 text-sm">
+            Apply adjustment
+          </button>
+        </form>
+        {adjustStatus && <p className="text-xs text-neutral-400">{adjustStatus}</p>}
+      </section>
+    </div>
+  );
+}
