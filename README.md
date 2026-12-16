@@ -34,3 +34,15 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Content screening
+
+Every prompt is checked by built-in rules (`src/lib/moderation.ts`) before a quote is issued. Every real-provider output (and any opening frame generated for a video) is sent to an external classifier before it is released to the user. Screening **fails closed**: with no classifier, or a classifier error, results are held, then discarded and refunded after 30 minutes.
+
+| Variable | Purpose |
+| --- | --- |
+| `MODERATION_ENDPOINT` | Classifier URL. Receives `POST {kind, url}`, must return `{scores: {minor, non_consent, real_person, photoreal_nudity, prohibited_act}}` (0–1). |
+| `MODERATION_API_KEY` | Optional bearer token sent to the classifier. |
+| `MODERATION_ALLOW_UNSCREENED` | `1` lets outputs through unscreened in local dev only. Ignored in production. |
+
+Blocked prompts and outputs are listed, suspected-minor cases first, at `GET /api/admin/moderation`.

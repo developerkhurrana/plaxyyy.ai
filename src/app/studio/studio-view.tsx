@@ -164,6 +164,10 @@ export function StudioView() {
       });
       if (!res.ok) {
         setQuote(null);
+        const data = await res.json().catch(() => null);
+        if (data?.error === "prompt_blocked" && typeof data.message === "string") {
+          setError(data.message);
+        }
         return;
       }
       const data = await res.json();
@@ -246,6 +250,8 @@ export function StudioView() {
         setInsufficient(data.deficit);
       } else if (data.error === "rate_limited") {
         setError("You already have an active job. Wait for it to finish, or check Activity.");
+      } else if (data.error === "screening_unavailable") {
+        setError("Safety screening is temporarily unavailable. Please try again shortly — you weren't charged.");
       } else if (data.error === "quote_expired" || data.error === "quote_used") {
         setError("That price expired. Refreshing the quote…");
         fetchQuote();

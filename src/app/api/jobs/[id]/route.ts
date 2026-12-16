@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getJob } from "@/lib/store";
+import { getJob, toPublicJob } from "@/lib/store";
 import { requirePrincipal } from "@/lib/session";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -9,5 +9,5 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!job || job.principalId !== principal.id) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
-  return NextResponse.json({ job });
+  return NextResponse.json({ job: toPublicJob(job) });
 }

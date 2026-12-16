@@ -106,6 +106,11 @@ export interface Job {
   resultAssetId?: string;
   providerTaskId?: string;
   providerModel?: string;
+  /** Provider output awaiting content screening; never exposed to the owner. */
+  pendingResultUrl?: string;
+  /** When the job entered "checking" — bounds how long a result can be held. */
+  checkingSince?: number;
+  lastScreenAttemptAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -167,6 +172,31 @@ export interface Report {
   principalId: string;
   assetId?: string;
   reason: string;
+  status: "open" | "reviewing" | "resolved";
+  createdAt: number;
+}
+
+// --- Moderation ---------------------------------------------------------------
+export type ModerationCategory =
+  | "minor" // any person who appears under 18, or of ambiguous age, in a sexual context
+  | "non_consent" // coercion, force, incapacitation
+  | "real_person" // identifiable real individual / deepfake / impersonation
+  | "photoreal_nudity" // PRD currently blocks photorealistic human nudity
+  | "prohibited_act"; // bestiality, necrophilia, incest — banned by card-network rules
+
+// One record per blocked prompt or output. `mediaUrl` is retained (admin-only)
+// because suspected CSAM must be preserved for mandatory reporting, not deleted.
+export interface ModerationEvent {
+  id: string;
+  principalId: string;
+  jobId?: string;
+  stage: "prompt" | "output" | "source_frame";
+  category: ModerationCategory;
+  source: "rules" | "classifier";
+  /** Suspected minor: route to the urgent queue / legal reporting workflow. */
+  urgent: boolean;
+  mediaUrl?: string;
+  prompt: string;
   status: "open" | "reviewing" | "resolved";
   createdAt: number;
 }

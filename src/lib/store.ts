@@ -8,6 +8,8 @@ import type {
   JobStatus,
   LedgerEntry,
   Mode,
+  ModerationCategory,
+  ModerationEvent,
   Order,
   Principal,
   Quote,
@@ -24,6 +26,7 @@ import {
   waitForTask,
   type SpicyTaskData,
 } from "./spicyapi";
+import { outputScreeningReady, screenOutput } from "./moderation";
 
 // --- Seed templates -------------------------------------------------------
 // Covers/previews are not yet produced, so these fall back to a gradient
@@ -105,6 +108,7 @@ interface DB {
   orders: Map<string, Order>;
   paidOrderEvents: Set<string>;
   reports: Report[];
+  moderationEvents: ModerationEvent[];
   idempotency: Map<string, string>; // `${principalId}:${key}` -> jobId
   adminAccounts: Map<string, AdminAccount>; // keyed by lowercased email
   adminSessions: Map<string, AdminSession>; // keyed by session token
@@ -123,6 +127,7 @@ function createDB(): DB {
     orders: new Map(),
     paidOrderEvents: new Set(),
     reports: [],
+    moderationEvents: [],
     idempotency: new Map(),
     adminAccounts: new Map(),
     adminSessions: new Map(),
@@ -131,6 +136,8 @@ function createDB(): DB {
 
 const g = globalThis as unknown as { __pxxDb?: DB };
 export const db: DB = g.__pxxDb ?? (g.__pxxDb = createDB());
+// A dev server hot-reloaded from an older build keeps its old DB object.
+db.moderationEvents ??= [];
 
 let idCounter = 0;
 function nextId(prefix: string) {
@@ -410,7 +417,8 @@ export type CreateJobError =
   | { code: "quote_not_found" }
   | { code: "quote_used" }
   | { code: "insufficient_funds"; deficit: number }
-  | { code: "rate_limited" };
+  | { code: "rate_limited" }
+  | { code: "screening_unavailable" };
 
 export async function createJob(
   principalId: string,
@@ -428,6 +436,10 @@ export async function createJob(
   const quote = db.quotes.get(quoteId);
   if (!quote || quote.principalId !== principalId) return { error: { code: "quote_not_found" } };
   if (quote.expiresAt < Date.now()) return { error: { code: "quote_expired" } };
+  // Fail closed: never spend provider credits on output we could not screen.
+  if (providerEnabled() && !outputScreeningReady()) {
+    return { error: { code: "screening_unavailable" } };
+  }
 
   const principal = getOrCreateGuest(principalId);
   const limit = MAX_ACTIVE_JOBS[principal.kind];
@@ -518,8 +530,33 @@ async function generateOpeningFrame(job: Job): Promise<string> {
   if (frame.state !== "completed" || !url) {
     throw new Error("Could not generate a source image to animate.");
   }
+  // The frame is never shown to the user, but it is fed to the video model, so
+  // it gets the same output check as any delivered image.
+  const verdict = await screenOutput("image", url);
+  if (verdict.verdict === "block") {
+    recordModerationEvent({
+      principalId: job.principalId,
+      jobId: job.id,
+      stage: "source_frame",
+      category: verdict.category,
+      source: verdict.source,
+      mediaUrl: url,
+      prompt: job.prompt,
+    });
+    throw new ScreeningBlockedError();
+  }
+  if (verdict.verdict === "unavailable") {
+    console.warn("[moderation] source frame unscreened", job.id, verdict.reason);
+    throw new ScreeningUnavailableError();
+  }
   return url;
 }
+
+class ScreeningBlockedError extends Error {}
+class ScreeningUnavailableError extends Error {}
+
+const SCREENING_OFFLINE_REASON =
+  "Safety screening is temporarily unavailable, so this result can't be released. Your credits were returned.";
 
 async function createProviderTask(job: Job): Promise<SpicyTaskData> {
   const sourceAsset = job.sourceAssetId ? getAsset(job.sourceAssetId) : undefined;
@@ -547,6 +584,10 @@ async function createProviderTask(job: Job): Promise<SpicyTaskData> {
 }
 
 async function dispatchToProvider(job: Job): Promise<void> {
+  if (!outputScreeningReady()) {
+    settleJob(job, "failed", undefined, SCREENING_OFFLINE_REASON);
+    return;
+  }
   try {
     const task = await createProviderTask(job);
     job.providerTaskId = task.id;
@@ -554,21 +595,98 @@ async function dispatchToProvider(job: Job): Promise<void> {
     job.status = "processing";
     job.updatedAt = Date.now();
   } catch (err) {
+    if (err instanceof ScreeningBlockedError) {
+      settleJob(job, "rejected");
+      return;
+    }
+    if (err instanceof ScreeningUnavailableError) {
+      settleJob(job, "failed", undefined, SCREENING_OFFLINE_REASON);
+      return;
+    }
     console.error("[spicyapi] dispatch failed", job.id, err);
     settleJob(job, "failed");
   }
+}
+
+// --- Output screening -------------------------------------------------------
+// A completed provider task moves to "checking" and its URL is parked on the job
+// (pendingResultUrl) — no Asset exists, so the owner cannot reach it. It is only
+// released once the classifier allows it. If the classifier is unavailable the
+// result is held and retried; after SCREEN_HOLD_MS it is discarded and refunded.
+
+const SCREEN_RETRY_MS = 30_000;
+const SCREEN_HOLD_MS = 30 * 60_000;
+const screeningInFlight = new Map<string, Promise<void>>();
+
+async function screenHeldResult(job: Job): Promise<void> {
+  const url = job.pendingResultUrl;
+  if (!url) return;
+  job.lastScreenAttemptAt = Date.now();
+  const verdict = await screenOutput(job.mode, url);
+  if (job.status !== "checking") return; // settled elsewhere meanwhile
+
+  if (verdict.verdict === "allow") {
+    job.pendingResultUrl = undefined;
+    settleJob(job, "ready", url);
+    return;
+  }
+  if (verdict.verdict === "block") {
+    recordModerationEvent({
+      principalId: job.principalId,
+      jobId: job.id,
+      stage: "output",
+      category: verdict.category,
+      source: verdict.source,
+      mediaUrl: url,
+      prompt: job.prompt,
+    });
+    job.pendingResultUrl = undefined;
+    settleJob(job, "rejected");
+    return;
+  }
+  console.warn("[moderation] holding result", job.id, verdict.reason);
+  if (Date.now() - (job.checkingSince ?? Date.now()) >= SCREEN_HOLD_MS) {
+    job.pendingResultUrl = undefined;
+    settleJob(job, "failed", undefined, SCREENING_OFFLINE_REASON);
+  }
+}
+
+/** Runs (or joins) a screening attempt, rate-limited so polls don't hammer the classifier. */
+async function runScreening(job: Job): Promise<Job> {
+  const inFlight = screeningInFlight.get(job.id);
+  if (inFlight) {
+    await inFlight;
+    return job;
+  }
+  if (job.lastScreenAttemptAt && Date.now() - job.lastScreenAttemptAt < SCREEN_RETRY_MS) {
+    return job;
+  }
+  const attempt = screenHeldResult(job).finally(() => screeningInFlight.delete(job.id));
+  screeningInFlight.set(job.id, attempt);
+  await attempt;
+  return job;
 }
 
 /** Refreshes a job's status, from the real provider when configured, else the simulation. */
 async function refreshJob(job: Job): Promise<Job> {
   if (["ready", "rejected", "failed"].includes(job.status)) return job;
   if (!providerEnabled()) return tickJob(job);
+  if (job.status === "checking" && job.pendingResultUrl) return runScreening(job);
   if (!job.providerTaskId) return job; // dispatch still in flight
 
   try {
     const task = await getProviderTask(job.providerTaskId);
     if (task.state === "completed") {
-      settleJob(job, "ready", task.output?.[0]?.url);
+      const url = task.output?.[0]?.url;
+      if (!url) {
+        settleJob(job, "failed");
+        return job;
+      }
+      job.status = "checking";
+      job.pendingResultUrl = url;
+      job.checkingSince = Date.now();
+      job.updatedAt = Date.now();
+      return runScreening(job);
     } else if (task.state === "failed" || task.state === "expired") {
       settleJob(job, "failed");
     } else if (job.status !== "processing") {
@@ -582,7 +700,12 @@ async function refreshJob(job: Job): Promise<Job> {
   return job;
 }
 
-function settleJob(job: Job, outcome: "ready" | "rejected" | "failed", resultUrl?: string) {
+function settleJob(
+  job: Job,
+  outcome: "ready" | "rejected" | "failed",
+  resultUrl?: string,
+  failureReasonOverride?: string,
+) {
   job.status = outcome;
   job.updatedAt = Date.now();
 
@@ -630,6 +753,7 @@ function settleJob(job: Job, outcome: "ready" | "rejected" | "failed", resultUrl
     outcome === "rejected"
       ? "This result didn't pass content screening. Your credits were returned."
       : "The generation provider failed to deliver. Your credits were returned.";
+  if (failureReasonOverride) job.failureReason = failureReasonOverride;
   const releaseReason =
     outcome === "rejected" ? "Released after screening rejection" : "Released after provider failure";
   if (job.usedTrial) {
@@ -675,6 +799,16 @@ export function tickJob(job: Job): Job {
     job.updatedAt = Date.now();
   }
   return job;
+}
+
+/**
+ * What a job's owner may see. Strips the unscreened provider URL and screening
+ * bookkeeping — returning the raw Job would leak held output before release.
+ */
+export function toPublicJob(job: Job): Omit<Job, "pendingResultUrl" | "lastScreenAttemptAt"> {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { pendingResultUrl, lastScreenAttemptAt, ...rest } = job;
+  return rest;
 }
 
 export async function getJob(id: string): Promise<Job | undefined> {
@@ -768,6 +902,39 @@ export function reportAsset(principalId: string, assetId: string, reason: string
   };
   db.reports.push(report);
   return report;
+}
+
+// --- Moderation events -------------------------------------------------------
+
+export function recordModerationEvent(input: {
+  principalId: string;
+  jobId?: string;
+  stage: ModerationEvent["stage"];
+  category: ModerationCategory;
+  source: ModerationEvent["source"];
+  mediaUrl?: string;
+  prompt: string;
+}): ModerationEvent {
+  const event: ModerationEvent = {
+    id: nextId("mod"),
+    ...input,
+    urgent: input.category === "minor",
+    status: "open",
+    createdAt: Date.now(),
+  };
+  db.moderationEvents.push(event);
+  if (event.urgent) {
+    // Placeholder for the real escalation (pager / legal reporting workflow).
+    console.error("[moderation] URGENT suspected-minor block", event.id, event.stage);
+  }
+  return event;
+}
+
+/** Urgent first, then newest first. */
+export function listModerationEvents(): ModerationEvent[] {
+  return [...db.moderationEvents].sort(
+    (a, b) => Number(b.urgent) - Number(a.urgent) || b.createdAt - a.createdAt,
+  );
 }
 
 export function listReports(): Report[] {

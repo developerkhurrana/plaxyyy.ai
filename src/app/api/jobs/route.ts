@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { createJob, listJobs } from "@/lib/store";
+import { createJob, listJobs, toPublicJob } from "@/lib/store";
 import { requirePrincipal } from "@/lib/session";
 
 export async function GET() {
   const principal = await requirePrincipal();
   const jobs = await listJobs(principal.id);
-  return NextResponse.json({ items: jobs });
+  return NextResponse.json({ items: jobs.map(toPublicJob) });
 }
 
 export async function POST(req: Request) {
@@ -33,8 +33,10 @@ export async function POST(req: Request) {
         );
       case "rate_limited":
         return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+      case "screening_unavailable":
+        return NextResponse.json({ error: "screening_unavailable" }, { status: 503 });
     }
   }
 
-  return NextResponse.json({ job: result.job }, { status: 202 });
+  return NextResponse.json({ job: toPublicJob(result.job) }, { status: 202 });
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createQuote, getTemplate } from "@/lib/store";
+import { createQuote, getTemplate, recordModerationEvent } from "@/lib/store";
+import { BLOCK_MESSAGES, screenPrompt } from "@/lib/moderation";
 import { requirePrincipal } from "@/lib/session";
 import type { Duration, Mode, Ratio, Resolution, Template } from "@/lib/types";
 
@@ -48,6 +49,23 @@ export async function POST(req: Request) {
   const principal = await requirePrincipal();
   if (principal.kind === "guest") {
     return NextResponse.json({ error: "signin_required" }, { status: 403 });
+  }
+
+  // Input check (PRD §6). Runs before any price is shown, so blocked prompts
+  // never reach a job, a credit hold or the provider.
+  const screen = screenPrompt(prompt);
+  if (screen.verdict === "block") {
+    recordModerationEvent({
+      principalId: principal.id,
+      stage: "prompt",
+      category: screen.category,
+      source: screen.source,
+      prompt,
+    });
+    return NextResponse.json(
+      { error: "prompt_blocked", category: screen.category, message: BLOCK_MESSAGES[screen.category] },
+      { status: 422 },
+    );
   }
 
   const quote = createQuote({
