@@ -600,6 +600,7 @@ function settleJob(job: Job, outcome: "ready" | "rejected" | "failed", resultUrl
       ratio: job.ratio,
       resolution: job.resolution,
       duration: job.mode === "video" ? job.duration : undefined,
+      usedTrial: job.usedTrial,
       createdAt: Date.now(),
       deletionAt: undefined,
     };

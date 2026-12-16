@@ -28,6 +28,7 @@ export function AssetMedia({
     return (
       <div className={`relative ${aspect} bg-gradient-to-br ${asset.swatch} flex items-end p-2 ${className}`}>
         <MediaBadge asset={asset} />
+        <TrialBadge asset={asset} />
       </div>
     );
   }
@@ -71,6 +72,7 @@ export function AssetMedia({
         />
       )}
       <MediaBadge asset={asset} />
+      <TrialBadge asset={asset} />
       {asset.kind === "video" && (
         <span className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-100 group-hover:opacity-0 transition-opacity duration-150">
           <svg viewBox="0 0 24 24" className="h-10 w-10 drop-shadow" fill="white" aria-hidden="true">
@@ -87,6 +89,15 @@ function MediaBadge({ asset }: { asset: Asset }) {
   return (
     <span className="absolute bottom-2 left-2 text-[11px] bg-neutral-950/70 text-white px-2 py-0.5 rounded-full pointer-events-none">
       {asset.kind === "video" ? `Video · ${asset.duration}s` : "Image"} · {asset.resolution}
+    </span>
+  );
+}
+
+function TrialBadge({ asset }: { asset: Asset }) {
+  if (!asset.usedTrial) return null;
+  return (
+    <span className="absolute top-2 right-2 text-[11px] font-semibold bg-emerald-500 text-neutral-950 px-2 py-0.5 rounded-full pointer-events-none">
+      FREE TRIAL
     </span>
   );
 }

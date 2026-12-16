@@ -125,6 +125,7 @@ export interface Asset {
   ratio: Ratio;
   resolution: Resolution;
   duration?: Duration;
+  usedTrial?: boolean;
   createdAt: number;
   deletionAt?: number; // guest retention deadline
 }
