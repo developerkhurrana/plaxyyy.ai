@@ -126,21 +126,23 @@ function AccountInner() {
         )}
       </section>
 
-      <section className="rounded-xl border border-red-900/50 bg-red-950/20 p-4 space-y-2">
-        <p className="text-sm font-medium text-red-300">Delete account</p>
-        <p className="text-xs text-neutral-400">
-          Prototype only — this does not actually erase anything server-side yet.
-        </p>
-        {deleteConfirm ? (
-          <button className="text-xs underline text-red-300" onClick={() => setDeleteConfirm(false)}>
-            Confirm deletion (disabled in this prototype)
-          </button>
-        ) : (
-          <button className="text-xs underline text-red-300" onClick={() => setDeleteConfirm(true)}>
-            Request account deletion
-          </button>
-        )}
-      </section>
+      {principal.kind !== "guest" && (
+        <section className="rounded-xl border border-red-900/50 bg-red-950/20 p-4 space-y-2">
+          <p className="text-sm font-medium text-red-300">Delete account</p>
+          <p className="text-xs text-neutral-400">
+            Prototype only — this does not actually erase anything server-side yet.
+          </p>
+          {deleteConfirm ? (
+            <button className="text-xs underline text-red-300" onClick={() => setDeleteConfirm(false)}>
+              Confirm deletion (disabled in this prototype)
+            </button>
+          ) : (
+            <button className="text-xs underline text-red-300" onClick={() => setDeleteConfirm(true)}>
+              Request account deletion
+            </button>
+          )}
+        </section>
+      )}
     </div>
   );
 }
