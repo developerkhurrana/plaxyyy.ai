@@ -1,16 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Job, Report, Template } from "@/lib/types";
+import type { AdminRole, Job, Report, Template } from "@/lib/types";
+
+interface Session {
+  email: string;
+  role: AdminRole;
+}
 
 export function AdminView() {
-  const [authed, setAuthed] = useState<boolean | null>(null);
-  const [passcode, setPasscode] = useState("");
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
 
   async function checkAuth() {
-    const res = await fetch("/api/admin/templates");
-    setAuthed(res.ok);
+    const res = await fetch("/api/admin/session");
+    setSession(res.ok ? await res.json() : null);
   }
 
   useEffect(() => {
@@ -23,31 +29,45 @@ export function AdminView() {
     const res = await fetch("/api/admin/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ passcode }),
+      body: JSON.stringify({ email, password }),
     });
     if (res.ok) {
-      setAuthed(true);
+      setSession(await res.json());
     } else {
-      setLoginError("Incorrect passcode.");
+      setLoginError("Incorrect email or password.");
     }
   }
 
-  if (authed === null) return <div className="px-4 py-10 text-neutral-400">Loading…</div>;
+  async function logout() {
+    await fetch("/api/admin/logout", { method: "POST" });
+    setSession(null);
+  }
 
-  if (!authed) {
+  if (session === undefined) return <div className="px-4 py-10 text-neutral-400">Loading…</div>;
+
+  if (!session) {
     return (
       <div className="max-w-sm mx-auto px-4 py-16 space-y-4">
         <h1 className="text-xl font-semibold">Admin sign-in</h1>
         <p className="text-xs text-neutral-500">
-          Prototype passcode gate standing in for role-restricted admin auth. Passcode:
-          admin123.
+          Role-restricted: &quot;admin&quot; accounts can publish/pause templates and make
+          credit adjustments; &quot;support&quot; accounts are read-only (job lookup, reports).
         </p>
         <form onSubmit={login} className="space-y-3">
           <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Email"
+            autoComplete="username"
+            className="w-full rounded-lg bg-neutral-900 border border-neutral-700 p-2.5 text-sm"
+          />
+          <input
             type="password"
-            value={passcode}
-            onChange={(e) => setPasscode(e.target.value)}
-            placeholder="Passcode"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password"
+            autoComplete="current-password"
             className="w-full rounded-lg bg-neutral-900 border border-neutral-700 p-2.5 text-sm"
           />
           {loginError && <p className="text-xs text-red-400">{loginError}</p>}
@@ -59,10 +79,11 @@ export function AdminView() {
     );
   }
 
-  return <AdminPanel />;
+  return <AdminPanel session={session} onSignOut={logout} />;
 }
 
-function AdminPanel() {
+function AdminPanel({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
+  const canWrite = session.role === "admin";
   const [templates, setTemplates] = useState<Template[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
@@ -117,7 +138,17 @@ function AdminPanel() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-6 space-y-8">
-      <h1 className="text-xl font-semibold">Admin</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-semibold">Admin</h1>
+        <div className="flex items-center gap-3 text-xs text-neutral-400">
+          <span>
+            {session.email} · <span className="uppercase tracking-wide">{session.role}</span>
+          </span>
+          <button onClick={onSignOut} className="underline hover:text-neutral-200">
+            Sign out
+          </button>
+        </div>
+      </div>
 
       <section className="space-y-3">
         <h2 className="font-medium text-neutral-200">Templates — pricing version {`v1-2026-12-13`}</h2>
@@ -127,14 +158,20 @@ function AdminPanel() {
               <span>
                 {t.title} <span className="text-neutral-500">({t.category})</span>
               </span>
-              <button
-                onClick={() => toggleTemplate(t.id, Boolean(t.disabled))}
-                className={`text-xs px-3 py-1 rounded-full border ${
-                  t.disabled ? "border-emerald-700 text-emerald-400" : "border-amber-700 text-amber-400"
-                }`}
-              >
-                {t.disabled ? "Enable" : "Pause"}
-              </button>
+              {canWrite ? (
+                <button
+                  onClick={() => toggleTemplate(t.id, Boolean(t.disabled))}
+                  className={`text-xs px-3 py-1 rounded-full border ${
+                    t.disabled ? "border-emerald-700 text-emerald-400" : "border-amber-700 text-amber-400"
+                  }`}
+                >
+                  {t.disabled ? "Enable" : "Pause"}
+                </button>
+              ) : (
+                <span className="text-xs text-neutral-600">
+                  {t.disabled ? "Paused" : "Live"} · read-only
+                </span>
+              )}
             </div>
           ))}
         </div>
@@ -174,7 +211,15 @@ function AdminPanel() {
 
       <section className="space-y-3">
         <h2 className="font-medium text-neutral-200">Audited credit adjustment</h2>
-        <form onSubmit={submitAdjustment} className="grid sm:grid-cols-3 gap-2">
+        {!canWrite && (
+          <p className="text-xs text-neutral-500">
+            Support accounts are read-only — sign in with an admin account to adjust credits.
+          </p>
+        )}
+        <form
+          onSubmit={submitAdjustment}
+          className={`grid sm:grid-cols-3 gap-2 ${!canWrite ? "opacity-40 pointer-events-none" : ""}`}
+        >
           <input
             value={adjustPrincipal}
             onChange={(e) => setAdjustPrincipal(e.target.value)}

@@ -1,17 +1,16 @@
 import { NextResponse } from "next/server";
-import { ADMIN_COOKIE, ADMIN_PASSCODE } from "@/lib/admin";
+import { signInAdmin } from "@/lib/admin";
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
-  if (body?.passcode !== ADMIN_PASSCODE) {
-    return NextResponse.json({ error: "invalid_passcode" }, { status: 401 });
+  const { email, password } = body ?? {};
+  if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
+    return NextResponse.json({ error: "invalid_body" }, { status: 422 });
   }
-  const res = NextResponse.json({ ok: true });
-  res.cookies.set(ADMIN_COOKIE, "1", {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 8,
-  });
-  return res;
+
+  const result = await signInAdmin(email, password);
+  if ("error" in result) {
+    return NextResponse.json({ error: result.error }, { status: 401 });
+  }
+  return NextResponse.json({ ok: true, email: result.email, role: result.role });
 }

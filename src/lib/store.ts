@@ -1,4 +1,8 @@
+import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import type {
+  AdminAccount,
+  AdminRole,
+  AdminSession,
   Asset,
   Job,
   JobStatus,
@@ -80,6 +84,8 @@ interface DB {
   paidOrderEvents: Set<string>;
   reports: Report[];
   idempotency: Map<string, string>; // `${principalId}:${key}` -> jobId
+  adminAccounts: Map<string, AdminAccount>; // keyed by lowercased email
+  adminSessions: Map<string, AdminSession>; // keyed by session token
 }
 
 function createDB(): DB {
@@ -96,6 +102,8 @@ function createDB(): DB {
     paidOrderEvents: new Set(),
     reports: [],
     idempotency: new Map(),
+    adminAccounts: new Map(),
+    adminSessions: new Map(),
   };
 }
 
@@ -106,6 +114,89 @@ let idCounter = 0;
 function nextId(prefix: string) {
   idCounter += 1;
   return `${prefix}_${Date.now().toString(36)}${idCounter.toString(36)}`;
+}
+
+// --- Admin accounts (RBAC) --------------------------------------------------
+// Seeded from env on first access so a real deployment sets real credentials
+// (ADMIN_SUPPORT_EMAIL/PASSWORD, ADMIN_OWNER_EMAIL/PASSWORD) instead of a
+// shared passcode. Falls back to clearly-labeled local-dev defaults.
+
+function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password: string, stored: string): boolean {
+  const [salt, hashHex] = stored.split(":");
+  if (!salt || !hashHex) return false;
+  const expected = Buffer.from(hashHex, "hex");
+  const actual = scryptSync(password, salt, expected.length);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+function seedAdminAccount(email: string, password: string, role: AdminRole) {
+  const key = email.toLowerCase();
+  if (db.adminAccounts.has(key)) return;
+  db.adminAccounts.set(key, {
+    id: nextId("admin"),
+    email: key,
+    role,
+    passwordHash: hashPassword(password),
+    createdAt: Date.now(),
+  });
+}
+
+if (db.adminAccounts.size === 0) {
+  seedAdminAccount(
+    process.env.ADMIN_OWNER_EMAIL ?? "owner@plaxyyy.local",
+    process.env.ADMIN_OWNER_PASSWORD ?? "change-me-owner",
+    "admin",
+  );
+  seedAdminAccount(
+    process.env.ADMIN_SUPPORT_EMAIL ?? "support@plaxyyy.local",
+    process.env.ADMIN_SUPPORT_PASSWORD ?? "change-me-support",
+    "support",
+  );
+}
+
+const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+
+export function loginAdmin(
+  email: string,
+  password: string,
+): { token: string; role: AdminRole; email: string } | { error: "invalid_credentials" } {
+  const account = db.adminAccounts.get(email.toLowerCase());
+  if (!account || !verifyPassword(password, account.passwordHash)) {
+    return { error: "invalid_credentials" };
+  }
+  const token = randomBytes(32).toString("hex");
+  db.adminSessions.set(token, {
+    token,
+    accountId: account.id,
+    createdAt: Date.now(),
+    expiresAt: Date.now() + SESSION_TTL_MS,
+  });
+  return { token, role: account.role, email: account.email };
+}
+
+export function logoutAdmin(token: string): void {
+  db.adminSessions.delete(token);
+}
+
+export function getAdminSession(
+  token: string | undefined,
+): { email: string; role: AdminRole } | undefined {
+  if (!token) return undefined;
+  const session = db.adminSessions.get(token);
+  if (!session) return undefined;
+  if (session.expiresAt < Date.now()) {
+    db.adminSessions.delete(token);
+    return undefined;
+  }
+  const account = [...db.adminAccounts.values()].find((a) => a.id === session.accountId);
+  if (!account) return undefined;
+  return { email: account.email, role: account.role };
 }
 
 // --- Principals ---------------------------------------------------------

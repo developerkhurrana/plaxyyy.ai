@@ -139,3 +139,23 @@ export interface Report {
   status: "open" | "reviewing" | "resolved";
   createdAt: number;
 }
+
+// --- Admin RBAC -------------------------------------------------------------
+// "support" is read-only (job lookup, reports, template visibility).
+// "admin" additionally publishes/pauses templates and makes audited credit adjustments.
+export type AdminRole = "support" | "admin";
+
+export interface AdminAccount {
+  id: string;
+  email: string;
+  role: AdminRole;
+  passwordHash: string; // scrypt, format "salt:hash" (hex)
+  createdAt: number;
+}
+
+export interface AdminSession {
+  token: string;
+  accountId: string;
+  expiresAt: number;
+  createdAt: number;
+}

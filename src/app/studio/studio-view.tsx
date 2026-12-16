@@ -14,6 +14,20 @@ type QuoteState = {
   balance: number;
 } | null;
 
+const DRAFT_STORAGE_KEY = "pxx_studio_draft";
+
+interface StudioDraft {
+  templateId: string | null;
+  prompt: string;
+  style: string;
+  setting: string;
+  ratio: Ratio;
+  mode: Mode;
+  resolution: Resolution;
+  duration: Duration;
+  sourceAssetId: string;
+}
+
 export function StudioView() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -41,6 +55,29 @@ export function StudioView() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [insufficient, setInsufficient] = useState<number | null>(null);
+  const [showSignInPrompt, setShowSignInPrompt] = useState(false);
+
+  // Restore a draft saved just before sending a guest to sign in (see
+  // promptSignIn below). Runs synchronously on mount, before the async
+  // template-load effect, so it wins over the template's default prompt.
+  useEffect(() => {
+    const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+    try {
+      const draft = JSON.parse(raw) as StudioDraft;
+      setPrompt(draft.prompt);
+      setStyle(draft.style);
+      setSetting(draft.setting);
+      setRatio(draft.ratio);
+      setMode(draft.mode);
+      setResolution(draft.resolution);
+      setDuration(draft.duration);
+      setSourceAssetId(draft.sourceAssetId);
+    } catch {
+      // ignore a corrupted draft
+    }
+  }, []);
 
   // Load template (if any) and defaults.
   useEffect(() => {
@@ -150,6 +187,35 @@ export function StudioView() {
     !guestBlockedForVideo &&
     (!needsNewSourceImage || confirmNewSource) &&
     !submitting;
+
+  // Guests can still click Generate on video — it interrupts with a sign-in
+  // ask (promptSignIn) instead of submitting, so the button stays enabled.
+  const generateDisabled = submitting || (!guestBlockedForVideo && !canSubmit);
+
+  function promptSignIn() {
+    const draft: StudioDraft = {
+      templateId: template?.id ?? null,
+      prompt,
+      style,
+      setting,
+      ratio,
+      mode,
+      resolution,
+      duration,
+      sourceAssetId,
+    };
+    sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    const returnTo = `${window.location.pathname}${window.location.search}`;
+    router.push(`/account?return=${encodeURIComponent(returnTo)}`);
+  }
+
+  function handleGenerateClick() {
+    if (guestBlockedForVideo) {
+      setShowSignInPrompt(true);
+      return;
+    }
+    handleSubmit();
+  }
 
   async function handleSubmit() {
     if (!quote) return;
@@ -322,14 +388,9 @@ export function StudioView() {
             {guestBlockedForVideo && (
               <p className="text-xs text-amber-400">
                 Sign in to animate. Your draft will be kept.{" "}
-                <a
-                  href={`/account?return=${encodeURIComponent(
-                    `${window.location.pathname}${window.location.search}`,
-                  )}`}
-                  className="underline"
-                >
+                <button type="button" onClick={promptSignIn} className="underline">
                   Sign in
-                </a>
+                </button>
               </p>
             )}
           </>
@@ -431,8 +492,8 @@ export function StudioView() {
             <p className="text-sm text-neutral-500">Fill in the prompt to see a price.</p>
           )}
           <button
-            onClick={handleSubmit}
-            disabled={!canSubmit}
+            onClick={handleGenerateClick}
+            disabled={generateDisabled}
             className="w-full rounded-lg bg-pink-500 hover:bg-pink-400 disabled:opacity-40 disabled:cursor-not-allowed text-neutral-950 font-semibold py-2.5"
           >
             {submitting ? "Submitting…" : "Generate"}
@@ -470,13 +531,45 @@ export function StudioView() {
       {/* mobile sticky generate bar */}
       <div className="md:hidden fixed bottom-16 inset-x-0 z-40 px-4">
         <button
-          onClick={handleSubmit}
-          disabled={!canSubmit}
+          onClick={handleGenerateClick}
+          disabled={generateDisabled}
           className="w-full rounded-lg bg-pink-500 disabled:opacity-40 text-neutral-950 font-semibold py-3 shadow-lg flex items-center justify-center gap-2"
         >
           Generate {quote && !quote.usesTrial ? `· ${quote.cost} credits` : quote?.usesTrial ? "· Free trial" : ""}
         </button>
       </div>
+
+      {showSignInPrompt && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
+          onClick={() => setShowSignInPrompt(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-neutral-800 bg-neutral-950 p-5 space-y-4"
+          >
+            <h2 className="text-base font-semibold">Sign in to generate video</h2>
+            <p className="text-sm text-neutral-400">
+              Video generation needs an account. Your prompt and settings are saved — you&apos;ll
+              land right back here after you sign in.
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setShowSignInPrompt(false)}
+                className="flex-1 rounded-lg border border-neutral-700 py-2.5 text-sm font-medium text-neutral-300"
+              >
+                Not now
+              </button>
+              <button
+                onClick={promptSignIn}
+                className="flex-1 rounded-lg bg-pink-500 py-2.5 text-sm font-semibold text-neutral-950"
+              >
+                Sign in
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
