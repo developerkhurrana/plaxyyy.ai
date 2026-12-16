@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { Asset, AssetKind } from "@/lib/types";
+import { AssetMedia } from "@/components/asset-media";
+import { AssetLightbox } from "@/components/asset-lightbox";
 
 export function CollectionView() {
   const [filter, setFilter] = useState<AssetKind | "all">("all");
@@ -10,6 +12,7 @@ export function CollectionView() {
   const [loading, setLoading] = useState(true);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [reportingId, setReportingId] = useState<string | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -39,20 +42,7 @@ export function CollectionView() {
     setReportingId(null);
   }
 
-  function download(asset: Asset) {
-    const blob = new Blob(
-      [
-        `Muse Studio export\nAsset: ${asset.title}\nKind: ${asset.kind}\nRatio: ${asset.ratio}\nResolution: ${asset.resolution}\nCreated: ${new Date(asset.createdAt).toISOString()}\n\nThis is a prototype placeholder file standing in for the real generated media.`,
-      ],
-      { type: "text/plain" },
-    );
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${asset.id}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
+  const previewAsset = assets.find((a) => a.id === previewId) ?? null;
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 space-y-5">
@@ -63,7 +53,7 @@ export function CollectionView() {
           <button
             key={f}
             onClick={() => setFilter(f)}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium border capitalize transition-colors ${
+            className={`cursor-pointer px-3 py-1.5 rounded-full text-xs font-medium border capitalize transition-colors duration-150 ${
               filter === f
                 ? "bg-pink-500 border-pink-500 text-neutral-950"
                 : "border-neutral-700 text-neutral-300 hover:border-neutral-500"
@@ -85,13 +75,20 @@ export function CollectionView() {
       )}
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-        {assets.map((asset) => (
-          <div key={asset.id} className="rounded-xl overflow-hidden border border-neutral-800 bg-neutral-900">
-            <div className={`aspect-square bg-gradient-to-br ${asset.swatch} flex items-end p-2`}>
-              <span className="text-[11px] bg-neutral-950/70 text-white px-2 py-0.5 rounded-full">
-                {asset.kind === "video" ? `Video · ${asset.duration}s` : "Image"} · {asset.resolution}
-              </span>
-            </div>
+        {assets.map((asset, i) => (
+          <div
+            key={asset.id}
+            style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}
+            className="animate-[fadeIn_300ms_ease-out_backwards] rounded-xl overflow-hidden border border-neutral-800 bg-neutral-900"
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewId(asset.id)}
+              className="block w-full cursor-pointer text-left"
+              aria-label={`Open ${asset.title} preview`}
+            >
+              <AssetMedia asset={asset} />
+            </button>
             <div className="p-3 space-y-2 text-xs">
               <p className="font-medium text-sm text-neutral-200">{asset.title}</p>
               {asset.deletionAt && (
@@ -100,37 +97,63 @@ export function CollectionView() {
                 </p>
               )}
               <div className="flex flex-wrap gap-2 pt-1">
-                <button onClick={() => download(asset)} className="underline text-neutral-300">
-                  Download
-                </button>
+                {asset.url ? (
+                  <a
+                    href={`/api/assets/${asset.id}/download`}
+                    target="_blank"
+                    rel="noopener"
+                    className="cursor-pointer underline text-neutral-300 hover:text-neutral-100 transition-colors duration-150"
+                  >
+                    Download
+                  </a>
+                ) : (
+                  <span className="text-neutral-600" title="Demo mode has no generated file to download">
+                    Download
+                  </span>
+                )}
                 {asset.templateId && (
-                  <Link href={`/studio?template=${asset.templateId}`} className="underline text-neutral-300">
+                  <Link
+                    href={`/studio?template=${asset.templateId}`}
+                    className="cursor-pointer underline text-neutral-300 hover:text-neutral-100 transition-colors duration-150"
+                  >
                     Reuse settings
                   </Link>
                 )}
                 {asset.kind === "image" && (
                   <Link
                     href={`/studio?mode=video&source=${asset.id}${asset.templateId ? `&template=${asset.templateId}` : ""}`}
-                    className="underline text-pink-400"
+                    className="cursor-pointer underline text-pink-400 hover:text-pink-300 transition-colors duration-150"
                   >
                     Animate
                   </Link>
                 )}
                 {reportingId === asset.id ? (
-                  <button onClick={() => report(asset.id)} className="underline text-amber-400">
+                  <button
+                    onClick={() => report(asset.id)}
+                    className="cursor-pointer underline text-amber-400 hover:text-amber-300 transition-colors duration-150"
+                  >
                     Confirm report
                   </button>
                 ) : (
-                  <button onClick={() => setReportingId(asset.id)} className="underline text-neutral-400">
+                  <button
+                    onClick={() => setReportingId(asset.id)}
+                    className="cursor-pointer underline text-neutral-400 hover:text-neutral-200 transition-colors duration-150"
+                  >
                     Report
                   </button>
                 )}
                 {confirmingId === asset.id ? (
-                  <button onClick={() => remove(asset.id)} className="underline text-red-400">
+                  <button
+                    onClick={() => remove(asset.id)}
+                    className="cursor-pointer underline text-red-400 hover:text-red-300 transition-colors duration-150"
+                  >
                     Confirm delete
                   </button>
                 ) : (
-                  <button onClick={() => setConfirmingId(asset.id)} className="underline text-neutral-400">
+                  <button
+                    onClick={() => setConfirmingId(asset.id)}
+                    className="cursor-pointer underline text-neutral-400 hover:text-neutral-200 transition-colors duration-150"
+                  >
                     Delete
                   </button>
                 )}
@@ -139,6 +162,8 @@ export function CollectionView() {
           </div>
         ))}
       </div>
+
+      {previewAsset && <AssetLightbox asset={previewAsset} onClose={() => setPreviewId(null)} />}
     </div>
   );
 }
