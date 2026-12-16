@@ -13,6 +13,9 @@ export async function POST(req: Request) {
   if (!body?.quoteId) return NextResponse.json({ error: "invalid_body" }, { status: 422 });
 
   const principal = await requirePrincipal();
+  if (principal.kind === "guest") {
+    return NextResponse.json({ error: "signin_required" }, { status: 403 });
+  }
   const idempotencyKey = req.headers.get("Idempotency-Key") ?? undefined;
   const result = await createJob(principal.id, body.quoteId, idempotencyKey);
 

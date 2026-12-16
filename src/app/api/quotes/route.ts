@@ -33,8 +33,8 @@ export async function POST(req: Request) {
   }
 
   const principal = await requirePrincipal();
-  if (mode === "video" && principal.kind === "guest") {
-    return NextResponse.json({ error: "signin_required_for_video" }, { status: 403 });
+  if (principal.kind === "guest") {
+    return NextResponse.json({ error: "signin_required" }, { status: 403 });
   }
 
   const quote = createQuote({

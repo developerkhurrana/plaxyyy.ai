@@ -121,7 +121,7 @@ export function StudioView() {
   const availableModes = template ? template.modes : (["image", "video"] as Mode[]);
 
   const needsNewSourceImage = mode === "video" && sourceAssetId === "new";
-  const guestBlockedForVideo = mode === "video" && principal?.kind === "guest";
+  const guestBlocked = principal?.kind === "guest";
   const templateDisabled = template?.disabled ?? false;
 
   const invalidCombo =
@@ -133,7 +133,7 @@ export function StudioView() {
   const quoteStale = quote !== null && quote.expiresAt < Date.now();
 
   const fetchQuote = useCallback(async () => {
-    if (invalidCombo || guestBlockedForVideo) {
+    if (invalidCombo || guestBlocked) {
       setQuote(null);
       return;
     }
@@ -162,7 +162,7 @@ export function StudioView() {
     } finally {
       setQuoting(false);
     }
-  }, [invalidCombo, guestBlockedForVideo, template, mode, resolution, duration, ratio, prompt, sourceAssetId]);
+  }, [invalidCombo, guestBlocked, template, mode, resolution, duration, ratio, prompt, sourceAssetId]);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -184,13 +184,13 @@ export function StudioView() {
     !!quote &&
     !quoteStale &&
     !invalidCombo &&
-    !guestBlockedForVideo &&
+    !guestBlocked &&
     (!needsNewSourceImage || confirmNewSource) &&
     !submitting;
 
-  // Guests can still click Generate on video — it interrupts with a sign-in
-  // ask (promptSignIn) instead of submitting, so the button stays enabled.
-  const generateDisabled = submitting || (!guestBlockedForVideo && !canSubmit);
+  // Guests can still click Generate — it interrupts with a sign-in ask
+  // (promptSignIn) instead of submitting, so the button stays enabled.
+  const generateDisabled = submitting || (!guestBlocked && !canSubmit);
 
   function promptSignIn() {
     const draft: StudioDraft = {
@@ -210,7 +210,7 @@ export function StudioView() {
   }
 
   function handleGenerateClick() {
-    if (guestBlockedForVideo) {
+    if (guestBlocked) {
       setShowSignInPrompt(true);
       return;
     }
@@ -385,15 +385,16 @@ export function StudioView() {
                 billed and confirmed separately from the clip.
               </label>
             )}
-            {guestBlockedForVideo && (
-              <p className="text-xs text-amber-400">
-                Sign in to animate. Your draft will be kept.{" "}
-                <button type="button" onClick={promptSignIn} className="underline">
-                  Sign in
-                </button>
-              </p>
-            )}
           </>
+        )}
+
+        {guestBlocked && (
+          <p className="text-xs text-amber-400">
+            Sign in to generate. Your draft will be kept.{" "}
+            <button type="button" onClick={promptSignIn} className="underline">
+              Sign in
+            </button>
+          </p>
         )}
       </div>
     ),
@@ -414,7 +415,7 @@ export function StudioView() {
       assets,
       needsNewSourceImage,
       confirmNewSource,
-      guestBlockedForVideo,
+      guestBlocked,
     ],
   );
 
@@ -548,10 +549,10 @@ export function StudioView() {
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-sm rounded-2xl border border-neutral-800 bg-neutral-950 p-5 space-y-4"
           >
-            <h2 className="text-base font-semibold">Sign in to generate video</h2>
+            <h2 className="text-base font-semibold">Sign in to generate</h2>
             <p className="text-sm text-neutral-400">
-              Video generation needs an account. Your prompt and settings are saved — you&apos;ll
-              land right back here after you sign in.
+              Generating needs an account. Your prompt and settings are saved — you&apos;ll land
+              right back here after you sign in.
             </p>
             <div className="flex gap-2">
               <button
