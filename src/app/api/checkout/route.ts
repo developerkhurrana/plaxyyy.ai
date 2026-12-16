@@ -9,6 +9,9 @@ export async function POST(req: Request) {
   if (!pack) return NextResponse.json({ error: "invalid_pack" }, { status: 422 });
 
   const principal = await requirePrincipal();
+  if (principal.kind === "guest") {
+    return NextResponse.json({ error: "signin_required" }, { status: 403 });
+  }
   const order = createOrder(principal.id, pack.credits, pack.amountInr);
   if (typeof body?.returnJobId === "string") order.returnJobId = body.returnJobId;
 
