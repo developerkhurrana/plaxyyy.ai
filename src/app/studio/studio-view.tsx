@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CREDIT_PACKS, smallestSufficientPack } from "@/lib/pricing";
-import { RATIO_OPTIONS, SETTING_OPTIONS, STYLE_OPTIONS } from "@/lib/options";
-import type { Asset, Duration, Mode, Principal, Ratio, Resolution, Template } from "@/lib/types";
+import { DURATION_OPTIONS, RATIO_OPTIONS, RESOLUTION_OPTIONS, SETTING_OPTIONS, STYLE_OPTIONS } from "@/lib/options";
+import type { Asset, Duration, Mode, Principal, PublicTemplate, Ratio, Resolution } from "@/lib/types";
 
 type QuoteState = {
   quoteId: string;
@@ -35,7 +35,7 @@ export function StudioView() {
   const presetSource = searchParams.get("source");
   const presetMode = searchParams.get("mode") as Mode | null;
 
-  const [template, setTemplate] = useState<Template | null | undefined>(undefined);
+  const [template, setTemplate] = useState<PublicTemplate | null | undefined>(undefined);
   const [principal, setPrincipal] = useState<Principal | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -88,14 +88,18 @@ export function StudioView() {
     fetch(`/api/templates/${templateId}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        const t: Template | null = data?.template ?? null;
+        const t: PublicTemplate | null = data?.template ?? null;
         setTemplate(t);
         if (t) {
+          // Locked templates own the prompt server-side; the textarea is
+          // hidden for them, so this value is never actually submitted.
           setPrompt((p) => p || t.description);
           setStyle(t.styles[0]);
           setSetting(t.settings[0]);
-          setRatio(t.ratios[0]);
-          setMode(t.modes[0]);
+          setRatio(t.defaultRatio);
+          setMode(t.defaultMode);
+          setResolution(t.defaultResolution);
+          setDuration(t.defaultDuration);
         }
       });
   }, [templateId]);
@@ -117,8 +121,11 @@ export function StudioView() {
 
   const availableStyles = template ? template.styles : STYLE_OPTIONS;
   const availableSettings = template ? template.settings : SETTING_OPTIONS;
-  const availableRatios = template ? template.ratios : RATIO_OPTIONS;
+  const availableRatios = template ? template.allowedRatios : RATIO_OPTIONS;
+  const availableResolutions = template ? template.allowedResolutions : RESOLUTION_OPTIONS;
+  const availableDurations = template ? template.allowedDurations : DURATION_OPTIONS;
   const availableModes = template ? template.modes : (["image", "video"] as Mode[]);
+  const promptLocked = template?.promptLocked ?? false;
 
   const needsNewSourceImage = mode === "video" && sourceAssetId === "new";
   const guestBlocked = principal?.kind === "guest";
@@ -128,7 +135,9 @@ export function StudioView() {
     templateDisabled ||
     !availableRatios.includes(ratio) ||
     !availableModes.includes(mode) ||
-    prompt.trim().length === 0;
+    !availableResolutions.includes(resolution) ||
+    !availableDurations.includes(duration) ||
+    (!promptLocked && prompt.trim().length === 0);
 
   const quoteStale = quote !== null && quote.expiresAt < Date.now();
 
@@ -264,23 +273,37 @@ export function StudioView() {
   const controls = useMemo(
     () => (
       <div className="space-y-4">
-        <div>
-          <label className="text-xs font-medium text-neutral-400">Fictional character prompt</label>
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            rows={3}
-            placeholder="Describe a fictional adult character and scene…"
-            className="mt-1 w-full rounded-lg bg-neutral-900 border border-neutral-700 p-3 text-sm focus:border-pink-400 outline-none"
-          />
-        </div>
+        {promptLocked ? (
+          <div className="rounded-lg bg-neutral-900 border border-neutral-700 p-3 space-y-1">
+            <p className="text-xs font-medium text-neutral-400">Scene</p>
+            <p className="text-sm text-neutral-200">{template?.title}</p>
+            <p className="text-xs text-neutral-500">
+              This template uses a fixed recipe — the generation prompt isn&apos;t editable.
+            </p>
+          </div>
+        ) : (
+          <div>
+            <label className="text-xs font-medium text-neutral-400">Fictional character prompt</label>
+            <textarea
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              rows={3}
+              placeholder="Describe a fictional adult character and scene…"
+              className="mt-1 w-full rounded-lg bg-neutral-900 border border-neutral-700 p-3 text-sm focus:border-pink-400 outline-none"
+            />
+          </div>
+        )}
 
-        <Field label="Style">
-          <Select value={style} onChange={setStyle} options={availableStyles} />
-        </Field>
-        <Field label="Setting">
-          <Select value={setting} onChange={setSetting} options={availableSettings} />
-        </Field>
+        {!promptLocked && (
+          <>
+            <Field label="Style">
+              <Select value={style} onChange={setStyle} options={availableStyles} />
+            </Field>
+            <Field label="Setting">
+              <Select value={setting} onChange={setSetting} options={availableSettings} />
+            </Field>
+          </>
+        )}
 
         <Field label="Ratio">
           <div className="flex gap-2">
@@ -330,36 +353,44 @@ export function StudioView() {
           <>
             <Field label="Resolution">
               <div className="flex gap-2">
-                {(["480p", "768p"] as Resolution[]).map((r) => (
-                  <button
-                    key={r}
-                    onClick={() => setResolution(r)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                      resolution === r
-                        ? "bg-pink-500 border-pink-500 text-neutral-950"
-                        : "border-neutral-700 text-neutral-300 hover:border-neutral-500"
-                    }`}
-                  >
-                    {r} {r === "768p" && <span className="opacity-70">(upgrade)</span>}
-                  </button>
-                ))}
+                {RESOLUTION_OPTIONS.map((r) => {
+                  const allowed = availableResolutions.includes(r);
+                  return (
+                    <button
+                      key={r}
+                      disabled={!allowed}
+                      onClick={() => setResolution(r)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
+                        resolution === r
+                          ? "bg-pink-500 border-pink-500 text-neutral-950"
+                          : "border-neutral-700 text-neutral-300 hover:border-neutral-500"
+                      }`}
+                    >
+                      {r} {r === "768p" && <span className="opacity-70">(upgrade)</span>}
+                    </button>
+                  );
+                })}
               </div>
             </Field>
             <Field label="Duration">
               <div className="flex gap-2">
-                {([5, 10] as Duration[]).map((d) => (
-                  <button
-                    key={d}
-                    onClick={() => setDuration(d)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                      duration === d
-                        ? "bg-pink-500 border-pink-500 text-neutral-950"
-                        : "border-neutral-700 text-neutral-300 hover:border-neutral-500"
-                    }`}
-                  >
-                    {d}s {d === 10 && <span className="opacity-70">(upgrade)</span>}
-                  </button>
-                ))}
+                {DURATION_OPTIONS.map((d) => {
+                  const allowed = availableDurations.includes(d);
+                  return (
+                    <button
+                      key={d}
+                      disabled={!allowed}
+                      onClick={() => setDuration(d)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
+                        duration === d
+                          ? "bg-pink-500 border-pink-500 text-neutral-950"
+                          : "border-neutral-700 text-neutral-300 hover:border-neutral-500"
+                      }`}
+                    >
+                      {d}s {d === 10 && <span className="opacity-70">(upgrade)</span>}
+                    </button>
+                  );
+                })}
               </div>
             </Field>
             <Field label="Source image">
@@ -411,7 +442,11 @@ export function StudioView() {
       availableStyles,
       availableSettings,
       availableRatios,
+      availableResolutions,
+      availableDurations,
       availableModes,
+      promptLocked,
+      template,
       assets,
       needsNewSourceImage,
       confirmNewSource,
@@ -433,11 +468,14 @@ export function StudioView() {
         </div>
 
         <div
-          className={`aspect-video rounded-2xl border border-neutral-800 bg-gradient-to-br ${
-            template?.swatch ?? "from-neutral-800 to-neutral-900"
-          } flex items-center justify-center text-sm text-white/80`}
+          style={template?.coverUrl ? { backgroundImage: `url(${template.coverUrl})` } : undefined}
+          className={`aspect-video rounded-2xl border border-neutral-800 bg-cover bg-center flex items-center justify-center text-sm text-white/80 ${
+            template?.coverUrl ? "" : `bg-gradient-to-br ${template?.swatch ?? "from-neutral-800 to-neutral-900"}`
+          }`}
         >
-          Preview updates once your result is ready — check Activity.
+          <span className="bg-neutral-950/60 px-3 py-1.5 rounded-full">
+            Preview updates once your result is ready — check Activity.
+          </span>
         </div>
 
         {templateDisabled && (

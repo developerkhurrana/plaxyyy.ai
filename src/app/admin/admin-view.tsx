@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { AdminRole, Job, Report, Template } from "@/lib/types";
+import type { AdminRole, Job, Report, Template, TemplateTag } from "@/lib/types";
+
+const ALL_TAGS: TemplateTag[] = ["trending", "new", "picture", "video", "free-trial"];
 
 interface Session {
   email: string;
@@ -92,6 +94,17 @@ function AdminPanel({ session, onSignOut }: { session: Session; onSignOut: () =>
   const [adjustReason, setAdjustReason] = useState("");
   const [adjustStatus, setAdjustStatus] = useState<string | null>(null);
 
+  const [newId, setNewId] = useState("");
+  const [newTitle, setNewTitle] = useState("");
+  const [newDescription, setNewDescription] = useState("");
+  const [newCategory, setNewCategory] = useState<"image" | "video">("image");
+  const [newPrompt, setNewPrompt] = useState("");
+  const [newCoverUrl, setNewCoverUrl] = useState("");
+  const [newPreviewUrl, setNewPreviewUrl] = useState("");
+  const [newTags, setNewTags] = useState<TemplateTag[]>([]);
+  const [newCostOverride, setNewCostOverride] = useState("");
+  const [createStatus, setCreateStatus] = useState<string | null>(null);
+
   async function loadAll() {
     const [t, j, r] = await Promise.all([
       fetch("/api/admin/templates").then((res) => res.json()),
@@ -114,6 +127,45 @@ function AdminPanel({ session, onSignOut }: { session: Session; onSignOut: () =>
       body: JSON.stringify({ id, disabled: !disabled }),
     });
     loadAll();
+  }
+
+  function toggleNewTag(tag: TemplateTag) {
+    setNewTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+  }
+
+  async function createTemplate(e: React.FormEvent) {
+    e.preventDefault();
+    setCreateStatus(null);
+    const res = await fetch("/api/admin/templates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: newId.trim(),
+        title: newTitle.trim(),
+        description: newDescription.trim(),
+        category: newCategory,
+        prompt: newPrompt.trim(),
+        coverUrl: newCoverUrl.trim(),
+        previewUrl: newPreviewUrl.trim() || undefined,
+        tags: newTags,
+        baseCostOverride: newCostOverride.trim() ? Number(newCostOverride) : null,
+      }),
+    });
+    if (res.ok) {
+      setCreateStatus("Template created (unpublished) — enable it below once it looks right.");
+      setNewId("");
+      setNewTitle("");
+      setNewDescription("");
+      setNewPrompt("");
+      setNewCoverUrl("");
+      setNewPreviewUrl("");
+      setNewTags([]);
+      setNewCostOverride("");
+      loadAll();
+    } else {
+      const data = await res.json().catch(() => null);
+      setCreateStatus(`Failed — ${data?.error ?? "check inputs"}.`);
+    }
   }
 
   async function submitAdjustment(e: React.FormEvent) {
@@ -176,6 +228,106 @@ function AdminPanel({ session, onSignOut }: { session: Session; onSignOut: () =>
           ))}
         </div>
       </section>
+
+      {canWrite && (
+        <section className="space-y-3">
+          <h2 className="font-medium text-neutral-200">Create template</h2>
+          <p className="text-xs text-neutral-500">
+            New templates are created unpublished. Enable one above once its cover and prompt
+            look right.
+          </p>
+          <form onSubmit={createTemplate} className="space-y-2">
+            <div className="grid sm:grid-cols-2 gap-2">
+              <input
+                value={newId}
+                onChange={(e) => setNewId(e.target.value)}
+                placeholder="Slug (e.g. missionary-pov-8s)"
+                required
+                pattern="[a-z0-9-]+"
+                title="Lowercase letters, digits, hyphens only"
+                className="rounded-lg bg-neutral-900 border border-neutral-700 p-2 text-sm"
+              />
+              <input
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="Title"
+                required
+                className="rounded-lg bg-neutral-900 border border-neutral-700 p-2 text-sm"
+              />
+            </div>
+            <input
+              value={newDescription}
+              onChange={(e) => setNewDescription(e.target.value)}
+              placeholder="Short description"
+              className="w-full rounded-lg bg-neutral-900 border border-neutral-700 p-2 text-sm"
+            />
+            <textarea
+              value={newPrompt}
+              onChange={(e) => setNewPrompt(e.target.value)}
+              placeholder="Locked generation prompt (20-4000 characters)"
+              rows={3}
+              required
+              minLength={20}
+              maxLength={4000}
+              className="w-full rounded-lg bg-neutral-900 border border-neutral-700 p-2 text-sm"
+            />
+            <div className="grid sm:grid-cols-2 gap-2">
+              <input
+                value={newCoverUrl}
+                onChange={(e) => setNewCoverUrl(e.target.value)}
+                placeholder="Cover image URL (https://…)"
+                required
+                type="url"
+                className="rounded-lg bg-neutral-900 border border-neutral-700 p-2 text-sm"
+              />
+              <input
+                value={newPreviewUrl}
+                onChange={(e) => setNewPreviewUrl(e.target.value)}
+                placeholder="Preview clip URL (optional)"
+                type="url"
+                className="rounded-lg bg-neutral-900 border border-neutral-700 p-2 text-sm"
+              />
+            </div>
+            <div className="grid sm:grid-cols-2 gap-2">
+              <select
+                value={newCategory}
+                onChange={(e) => setNewCategory(e.target.value as "image" | "video")}
+                className="rounded-lg bg-neutral-900 border border-neutral-700 p-2 text-sm"
+              >
+                <option value="image">Image</option>
+                <option value="video">Video (also allows image)</option>
+              </select>
+              <input
+                value={newCostOverride}
+                onChange={(e) => setNewCostOverride(e.target.value)}
+                placeholder="Cost override in credits (optional)"
+                type="number"
+                className="rounded-lg bg-neutral-900 border border-neutral-700 p-2 text-sm"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {ALL_TAGS.map((tag) => (
+                <button
+                  type="button"
+                  key={tag}
+                  onClick={() => toggleNewTag(tag)}
+                  className={`text-xs px-3 py-1 rounded-full border capitalize ${
+                    newTags.includes(tag)
+                      ? "bg-pink-500 border-pink-500 text-neutral-950"
+                      : "border-neutral-700 text-neutral-300"
+                  }`}
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
+            <button className="w-full rounded-lg bg-pink-500 text-neutral-950 font-semibold py-2 text-sm">
+              Create template
+            </button>
+          </form>
+          {createStatus && <p className="text-xs text-neutral-400">{createStatus}</p>}
+        </section>
+      )}
 
       <section className="space-y-3">
         <h2 className="font-medium text-neutral-200">Job lookup</h2>

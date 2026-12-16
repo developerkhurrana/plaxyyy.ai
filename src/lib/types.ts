@@ -4,23 +4,53 @@ export type Duration = 5 | 10;
 export type Mode = "image" | "video";
 
 export type TemplateCategory = "image" | "video";
-export type TemplateTag = "trending" | "new" | "picture" | "video";
+export type TemplateTag = "trending" | "new" | "picture" | "video" | "free-trial";
 
 export interface Template {
-  id: string;
+  id: string; // stable slug, e.g. "missionary-pov-8s"
   title: string;
   description: string;
   category: TemplateCategory;
+
   tags: TemplateTag[];
-  swatch: string; // placeholder gradient class, stands in for a licensed sample asset
+  disabled?: boolean;
+
+  // Media. coverUrl is required for templates created through the admin API;
+  // seed/legacy rows may still lack real art and fall back to `swatch`.
+  coverUrl?: string;
+  previewUrl?: string;
+  swatch: string; // CSS gradient fallback while coverUrl loads, or when absent
+
+  // Generation recipe (server-owned; never trust a client-sent prompt).
+  prompt: string;
+  promptLocked: boolean; // MVP: always true for admin-published templates
+
+  // Non-template custom-studio flow only; unused once promptLocked is true.
   styles: string[];
   settings: string[];
-  ratios: Ratio[];
+
   modes: Mode[];
+  defaultMode: Mode;
+  defaultRatio: Ratio;
+  defaultResolution: Resolution;
+  defaultDuration: Duration;
+  allowedRatios: Ratio[];
+  allowedResolutions: Resolution[];
+  allowedDurations: Duration[];
+
+  baseCostOverride?: number | null; // credits; null/undefined = use global computeCost()
+
+  sortOrder: number; // lower = higher on Explore
   estWaitImageSec: number;
   estWaitVideoSec: number;
-  disabled?: boolean;
+  createdAt: number;
+  updatedAt: number;
+  version: number; // bump when prompt/media changes
 }
+
+/** What `/api/templates` and `/api/templates/[id]` actually send — the locked
+ * prompt never leaves the server; `startingCost` is computed server-side. */
+export type PublicTemplate = Omit<Template, "prompt"> & { startingCost: number };
 
 export type PrincipalKind = "guest" | "member";
 

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { TemplateCard } from "@/components/template-card";
-import type { Template } from "@/lib/types";
+import type { PublicTemplate } from "@/lib/types";
 
 const FILTERS = [
   { id: "all", label: "All" },
@@ -13,7 +13,7 @@ const FILTERS = [
   { id: "video", label: "Video" },
 ];
 
-type LoadedTemplate = Template & { liked: boolean };
+type LoadedTemplate = PublicTemplate & { liked: boolean };
 
 export function ExploreView() {
   const router = useRouter();

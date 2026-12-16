@@ -7,6 +7,7 @@ import type {
   Job,
   JobStatus,
   LedgerEntry,
+  Mode,
   Order,
   Principal,
   Quote,
@@ -25,8 +26,13 @@ import {
 } from "./spicyapi";
 
 // --- Seed templates -------------------------------------------------------
-// Sample art is a placeholder gradient (`swatch`), standing in for an
-// independently produced, licensed sample asset that would ship at launch.
+// Covers/previews are not yet produced, so these fall back to a gradient
+// swatch like before; `coverUrl`/`previewUrl` are required for anything
+// created through the admin API (see createTemplate). Prompts below are
+// original, fictional-adult-only recipes per the templates PRD's content
+// rules — no real names, no underage cues, one primary action each.
+
+const SEED_CREATED_AT = Date.UTC(2026, 11, 13);
 
 function tpl(
   id: string,
@@ -35,8 +41,11 @@ function tpl(
   category: Template["category"],
   tags: Template["tags"],
   swatch: string,
+  prompt: string,
+  sortOrder: number,
   overrides: Partial<Template> = {},
 ): Template {
+  const modes: Mode[] = category === "video" ? ["image", "video"] : ["image"];
   return {
     id,
     title,
@@ -44,29 +53,42 @@ function tpl(
     category,
     tags,
     swatch,
+    prompt,
+    promptLocked: true,
     styles: STYLES.slice(0, 4),
     settings: SETTINGS.slice(0, 4),
-    ratios: ["1:1", "4:5", "9:16"],
-    modes: category === "video" ? ["image", "video"] : ["image"],
+    modes,
+    defaultMode: modes[0],
+    defaultRatio: "9:16",
+    defaultResolution: "480p",
+    defaultDuration: 5,
+    allowedRatios: ["1:1", "4:5", "9:16"],
+    allowedResolutions: category === "video" ? ["480p", "768p"] : ["480p"],
+    allowedDurations: [5, 10],
+    baseCostOverride: null,
+    sortOrder,
     estWaitImageSec: 60,
     estWaitVideoSec: 240,
+    createdAt: SEED_CREATED_AT,
+    updatedAt: SEED_CREATED_AT,
+    version: 1,
     ...overrides,
   };
 }
 
 const TEMPLATES: Template[] = [
-  tpl("t1", "Moonlit Duet", "A fictional starlit encounter template.", "video", ["trending", "video"], "from-violet-500 to-fuchsia-600"),
-  tpl("t2", "Neon Muse", "Cyberpunk-styled fictional portrait.", "image", ["trending", "picture"], "from-cyan-500 to-blue-600"),
-  tpl("t3", "Garden Reverie", "Soft daylight fictional character scene.", "image", ["new", "picture"], "from-emerald-400 to-teal-600"),
-  tpl("t4", "Velvet Noir", "Moody noir-styled fictional character.", "image", ["picture"], "from-slate-600 to-slate-900"),
-  tpl("t5", "Rooftop Whisper", "Dusk rooftop fictional character clip.", "video", ["new", "video"], "from-orange-400 to-pink-600"),
-  tpl("t6", "Pastel Dreams", "Anime-inspired fictional portrait.", "image", ["trending", "new", "picture"], "from-pink-300 to-purple-400"),
-  tpl("t7", "Studio Sessions", "Clean studio-lit fictional character.", "image", ["picture"], "from-zinc-400 to-zinc-700"),
-  tpl("t8", "Afterglow", "Golden-hour fictional character clip.", "video", ["trending", "video"], "from-amber-400 to-red-500"),
-  tpl("t9", "City Lights", "Urban night fictional character scene.", "image", ["new", "picture"], "from-indigo-500 to-sky-600"),
-  tpl("t10", "Quiet Hours", "Intimate low-light fictional portrait.", "image", ["picture"], "from-rose-500 to-rose-800"),
-  tpl("t11", "Blush Motion", "Playful fictional character clip.", "video", ["video"], "from-fuchsia-400 to-purple-700"),
-  tpl("t12", "Classic Elegance", "Timeless studio fictional portrait.", "image", ["new", "picture"], "from-yellow-400 to-amber-600", { disabled: true }),
+  tpl("t1", "Moonlit Duet", "A fictional starlit encounter template.", "video", ["trending", "video"], "from-violet-500 to-fuchsia-600", "Neutral camera, slow push-in on a fictional adult couple on a moonlit balcony; gentle slow-dance motion, fabric and hair drifting in a light breeze, soft rim light from the moon, 8 seconds, cinematic depth of field.", 1),
+  tpl("t2", "Neon Muse", "Cyberpunk-styled fictional portrait.", "image", ["trending", "picture", "free-trial"], "from-cyan-500 to-blue-600", "Fictional adult subject lit by magenta and cyan neon signage, rain-slicked city backdrop, reflective wet-look jacket, confident three-quarter pose, shallow depth of field, cyberpunk portrait photography style.", 2),
+  tpl("t3", "Garden Reverie", "Soft daylight fictional character scene.", "image", ["new", "picture"], "from-emerald-400 to-teal-600", "Fictional adult subject seated in a sunlit botanical garden, soft diffused daylight, pastel florals in the background, relaxed candid pose, shallow depth of field, warm natural color grade.", 3),
+  tpl("t4", "Velvet Noir", "Moody noir-styled fictional character.", "image", ["picture"], "from-slate-600 to-slate-900", "Fictional adult subject in high-contrast black-and-white noir lighting, single hard key light casting long shadows, smoke tendrils in the air, classic film-noir portrait composition.", 4),
+  tpl("t5", "Rooftop Whisper", "Dusk rooftop fictional character clip.", "video", ["new", "video"], "from-orange-400 to-pink-600", "Neutral camera, static wide shot of a fictional adult subject on a city rooftop at dusk, string lights swaying gently overhead, subject turns toward camera and smiles, 8 seconds, warm golden-hour color grade.", 5),
+  tpl("t6", "Pastel Dreams", "Anime-inspired fictional portrait.", "image", ["trending", "new", "picture"], "from-pink-300 to-purple-400", "Fictional adult subject rendered in a soft anime-inspired illustration style, pastel color palette, oversized dreamy eyes, cherry-blossom backdrop, gentle rim lighting.", 6),
+  tpl("t7", "Studio Sessions", "Clean studio-lit fictional character.", "image", ["picture"], "from-zinc-400 to-zinc-700", "Fictional adult subject against a seamless grey studio backdrop, clean three-point lighting, editorial fashion-catalog pose, crisp focus, neutral color grade.", 7),
+  tpl("t8", "Afterglow", "Golden-hour fictional character clip.", "video", ["trending", "video"], "from-amber-400 to-red-500", "Neutral camera, slow orbit around a fictional adult subject standing in an open field at golden hour, tall grass swaying, warm backlight flare, 8 seconds, dreamy soft-focus edges.", 8),
+  tpl("t9", "City Lights", "Urban night fictional character scene.", "image", ["new", "picture"], "from-indigo-500 to-sky-600", "Fictional adult subject standing on a night-time city overlook, bokeh skyline lights behind, cool blue color grade, confident relaxed stance, shallow depth of field.", 9),
+  tpl("t10", "Quiet Hours", "Intimate low-light fictional portrait.", "image", ["picture"], "from-rose-500 to-rose-800", "Fictional adult subject in a dim, intimate indoor setting lit by a single warm lamp, soft shadows, close three-quarter portrait, cozy muted color palette.", 10),
+  tpl("t11", "Blush Motion", "Playful fictional character clip.", "video", ["video"], "from-fuchsia-400 to-purple-700", "Neutral camera, medium shot of a fictional adult subject in a softly lit pastel room, playful spin-and-laugh motion, fabric flowing outward, 8 seconds, bright airy color grade.", 11),
+  tpl("t12", "Classic Elegance", "Timeless studio fictional portrait.", "image", ["new", "picture"], "from-yellow-400 to-amber-600", "Fictional adult subject in a timeless black-and-white studio portrait, soft Rembrandt lighting, elegant poised posture, classic glamour-photography composition.", 12, { disabled: true }),
 ];
 
 // --- Global in-memory store -------------------------------------------------
@@ -258,14 +280,23 @@ export function listLedger(principalId: string): LedgerEntry[] {
 
 // --- Templates & likes ----------------------------------------------------
 
+function sortTemplates(items: Template[]): Template[] {
+  return items.sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+}
+
 export function listTemplates(filter?: string): Template[] {
-  const all = [...db.templates.values()];
+  const all = sortTemplates([...db.templates.values()]).filter((t) => !t.disabled);
   if (!filter || filter === "all") return all;
   return all.filter((t) => t.tags.includes(filter as Template["tags"][number]));
 }
 
 export function getTemplate(id: string): Template | undefined {
   return db.templates.get(id);
+}
+
+export function getPublishedTemplate(id: string): Template | undefined {
+  const t = db.templates.get(id);
+  return t && !t.disabled ? t : undefined;
 }
 
 export function isLiked(principalId: string, templateId: string): boolean {
@@ -286,9 +317,10 @@ export function listLikedTemplates(principalId: string): Template[] {
   const ids = [...db.likes]
     .filter((k) => k.startsWith(`${principalId}:`))
     .map((k) => k.split(":")[1]);
-  return ids
-    .map((id) => db.templates.get(id))
+  const liked = ids
+    .map((id) => getPublishedTemplate(id))
     .filter((t): t is Template => Boolean(t));
+  return sortTemplates(liked);
 }
 
 // --- Quotes -----------------------------------------------------------
@@ -302,17 +334,24 @@ export function createQuote(input: {
   ratio: Quote["ratio"];
   prompt: string;
   sourceAssetId?: string;
+  /** Template's baseCostOverride, when bound to one; null/undefined uses computeCost(). */
+  costOverride?: number | null;
+  /** False when bound to a template without the free-trial tag. */
+  trialEligible?: boolean;
 }): Quote {
   const principal = getOrCreateGuest(input.principalId);
   const needsNewSourceImage = input.mode === "video" && !input.sourceAssetId;
+  const trialEligible = input.trialEligible ?? true;
   const usesTrial =
-    input.mode === "image" && principal.trialAvailable && principal.balance === 0;
-  const rawCost = computeCost({
-    mode: input.mode,
-    resolution: input.resolution,
-    duration: input.duration,
-    needsNewSourceImage,
-  });
+    trialEligible && input.mode === "image" && principal.trialAvailable && principal.balance === 0;
+  const rawCost =
+    input.costOverride ??
+    computeCost({
+      mode: input.mode,
+      resolution: input.resolution,
+      duration: input.duration,
+      needsNewSourceImage,
+    });
   const cost = usesTrial ? 0 : rawCost;
   const quote: Quote = {
     id: nextId("quo"),
@@ -714,7 +753,7 @@ export async function listAllJobsForAdmin(): Promise<Job[]> {
 }
 
 export function listAllTemplatesForAdmin(): Template[] {
-  return [...db.templates.values()];
+  return sortTemplates([...db.templates.values()]);
 }
 
 export function setTemplateDisabled(id: string, disabled: boolean): Template | undefined {
@@ -722,4 +761,129 @@ export function setTemplateDisabled(id: string, disabled: boolean): Template | u
   if (!t) return undefined;
   t.disabled = disabled;
   return t;
+}
+
+// --- Admin template CRUD ----------------------------------------------------
+
+export interface TemplateCreateInput {
+  id: string;
+  title: string;
+  description: string;
+  category: Template["category"];
+  prompt: string;
+  coverUrl: string;
+  previewUrl?: string;
+  tags?: Template["tags"];
+  modes?: Mode[];
+  defaultMode?: Mode;
+  defaultRatio?: Template["defaultRatio"];
+  defaultResolution?: Template["defaultResolution"];
+  defaultDuration?: Template["defaultDuration"];
+  allowedRatios?: Template["allowedRatios"];
+  allowedResolutions?: Template["allowedResolutions"];
+  allowedDurations?: Template["allowedDurations"];
+  baseCostOverride?: number | null;
+  estWaitImageSec?: number;
+  estWaitVideoSec?: number;
+}
+
+export type TemplateUpdateInput = Partial<Omit<TemplateCreateInput, "id">>;
+
+const SLUG_RE = /^[a-z0-9-]+$/;
+const HTTPS_RE = /^https:\/\//;
+
+/** Validates fields shared by create and update; `isCreate` requires id/title/prompt/coverUrl/category. */
+function validateTemplateFields(
+  input: TemplateCreateInput | TemplateUpdateInput,
+  isCreate: boolean,
+): string | null {
+  if (isCreate) {
+    const c = input as TemplateCreateInput;
+    if (!SLUG_RE.test(c.id)) return "invalid_id";
+    if (!c.title?.trim()) return "missing_title";
+    if (!c.category) return "missing_category";
+    if (!c.coverUrl) return "missing_cover_url";
+  }
+  if ("title" in input && input.title !== undefined && !input.title.trim()) return "missing_title";
+  if ("prompt" in input && input.prompt !== undefined) {
+    const len = input.prompt.trim().length;
+    if (len < 20 || len > 4000) return "invalid_prompt_length";
+  } else if (isCreate) {
+    return "invalid_prompt_length";
+  }
+  if ("coverUrl" in input && input.coverUrl !== undefined && !HTTPS_RE.test(input.coverUrl)) {
+    return "invalid_cover_url";
+  }
+  if ("previewUrl" in input && input.previewUrl && !HTTPS_RE.test(input.previewUrl)) {
+    return "invalid_preview_url";
+  }
+  if ("modes" in input && input.modes !== undefined && input.modes.length === 0) {
+    return "empty_modes";
+  } else if (isCreate && (input as TemplateCreateInput).modes === undefined) {
+    // modes defaults from category below; not an error.
+  }
+  return null;
+}
+
+export function createTemplate(input: TemplateCreateInput): Template | { error: string } {
+  if (db.templates.has(input.id)) return { error: "id_taken" };
+  const error = validateTemplateFields(input, true);
+  if (error) return { error };
+
+  const modes = input.modes ?? (input.category === "video" ? ["image", "video"] : ["image"]);
+  if (modes.length === 0) return { error: "empty_modes" };
+
+  const now = Date.now();
+  const maxSortOrder = Math.max(0, ...[...db.templates.values()].map((t) => t.sortOrder));
+  const template: Template = {
+    id: input.id,
+    title: input.title,
+    description: input.description ?? "",
+    category: input.category,
+    tags: input.tags ?? [],
+    disabled: true, // created unpublished; a separate publish step flips this
+    swatch: "from-neutral-700 to-neutral-900",
+    coverUrl: input.coverUrl,
+    previewUrl: input.previewUrl,
+    prompt: input.prompt,
+    promptLocked: true,
+    styles: [],
+    settings: [],
+    modes,
+    defaultMode: input.defaultMode ?? modes[0],
+    defaultRatio: input.defaultRatio ?? "9:16",
+    defaultResolution: input.defaultResolution ?? "480p",
+    defaultDuration: input.defaultDuration ?? 5,
+    allowedRatios: input.allowedRatios ?? ["1:1", "4:5", "9:16"],
+    allowedResolutions: input.allowedResolutions ?? (modes.includes("video") ? ["480p", "768p"] : ["480p"]),
+    allowedDurations: input.allowedDurations ?? [5, 10],
+    baseCostOverride: input.baseCostOverride ?? null,
+    sortOrder: maxSortOrder + 1,
+    estWaitImageSec: input.estWaitImageSec ?? 60,
+    estWaitVideoSec: input.estWaitVideoSec ?? 240,
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+  };
+  db.templates.set(template.id, template);
+  return template;
+}
+
+const RECIPE_FIELDS = ["prompt", "coverUrl", "previewUrl"] as const;
+
+export function updateTemplate(id: string, input: TemplateUpdateInput): Template | { error: string } {
+  const template = db.templates.get(id);
+  if (!template) return { error: "not_found" };
+  const error = validateTemplateFields(input, false);
+  if (error) return { error };
+  if (input.modes !== undefined && input.modes.length === 0) return { error: "empty_modes" };
+
+  const recipeChanged = RECIPE_FIELDS.some(
+    (field) => input[field] !== undefined && input[field] !== template[field],
+  );
+
+  Object.assign(template, input);
+  template.updatedAt = Date.now();
+  if (recipeChanged) template.version += 1;
+  return template;
 }
