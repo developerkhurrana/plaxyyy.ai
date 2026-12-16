@@ -437,9 +437,23 @@ export async function createJob(
     return { error: { code: "insufficient_funds", deficit: quote.cost - principal.balance } };
   }
 
-  // Reserve: deduct balance (or consume trial) in one step.
+  const jobId = nextId("job");
+
+  // Reserve: deduct balance (or consume trial) in one step. Logged even when
+  // the trial makes this free, so "Transaction history" on /account shows
+  // something right after a first-time user's free generation — not just
+  // once they've spent real credits.
   if (quote.usesTrial) {
     principal.trialAvailable = false;
+    db.ledger.push({
+      id: nextId("ledg"),
+      principalId,
+      type: "trial_grant",
+      amount: 0,
+      reason: "Free trial used for job",
+      jobId,
+      createdAt: Date.now(),
+    });
   } else if (quote.cost > 0) {
     principal.balance -= quote.cost;
     db.ledger.push({
@@ -448,12 +462,13 @@ export async function createJob(
       type: "hold",
       amount: -quote.cost,
       reason: "Credits reserved for job",
+      jobId,
       createdAt: Date.now(),
     });
   }
 
   const job: Job = {
-    id: nextId("job"),
+    id: jobId,
     principalId,
     quoteId,
     templateId: quote.templateId,
@@ -594,13 +609,13 @@ function settleJob(job: Job, outcome: "ready" | "rejected" | "failed", resultUrl
     }
     db.assets.set(asset.id, asset);
     job.resultAssetId = asset.id;
-    if (job.cost > 0) {
+    if (job.cost > 0 || job.usedTrial) {
       db.ledger.push({
         id: nextId("ledg"),
         principalId: job.principalId,
         type: "capture",
         amount: 0,
-        reason: "Reservation captured on delivery",
+        reason: job.usedTrial ? "Free trial delivered — no charge" : "Reservation captured on delivery",
         jobId: job.id,
         createdAt: Date.now(),
       });
@@ -614,8 +629,19 @@ function settleJob(job: Job, outcome: "ready" | "rejected" | "failed", resultUrl
     outcome === "rejected"
       ? "This result didn't pass content screening. Your credits were returned."
       : "The generation provider failed to deliver. Your credits were returned.";
+  const releaseReason =
+    outcome === "rejected" ? "Released after screening rejection" : "Released after provider failure";
   if (job.usedTrial) {
     principal.trialAvailable = true;
+    db.ledger.push({
+      id: nextId("ledg"),
+      principalId: job.principalId,
+      type: "release",
+      amount: 0,
+      reason: `${releaseReason} — free trial restored`,
+      jobId: job.id,
+      createdAt: Date.now(),
+    });
   } else if (job.cost > 0) {
     principal.balance += job.cost;
     db.ledger.push({
@@ -623,7 +649,7 @@ function settleJob(job: Job, outcome: "ready" | "rejected" | "failed", resultUrl
       principalId: job.principalId,
       type: "release",
       amount: job.cost,
-      reason: outcome === "rejected" ? "Released after screening rejection" : "Released after provider failure",
+      reason: releaseReason,
       jobId: job.id,
       createdAt: Date.now(),
     });
