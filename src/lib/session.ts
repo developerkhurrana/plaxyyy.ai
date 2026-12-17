@@ -15,7 +15,7 @@ export async function requirePrincipal(): Promise<Principal> {
   if (!id) {
     throw new Error("No principal cookie present; middleware should have set one.");
   }
-  return getOrCreateGuest(id);
+  return await getOrCreateGuest(id);
 }
 
 export async function isAgeVerified(): Promise<boolean> {

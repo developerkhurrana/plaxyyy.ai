@@ -25,7 +25,7 @@ export async function POST(req: Request) {
 
   let template: Template | undefined;
   if (templateId) {
-    template = getTemplate(templateId);
+    template = await getTemplate(templateId);
     if (!template) return NextResponse.json({ error: "template_not_found" }, { status: 404 });
     if (template.disabled) return NextResponse.json({ error: "template_disabled" }, { status: 409 });
     if (!template.modes.includes(mode)) {
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
   // never reach a job, a credit hold or the provider.
   const screen = screenPrompt(prompt);
   if (screen.verdict === "block") {
-    recordModerationEvent({
+    await recordModerationEvent({
       principalId: principal.id,
       stage: "prompt",
       category: screen.category,
@@ -68,7 +68,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const quote = createQuote({
+  const quote = await createQuote({
     principalId: principal.id,
     templateId,
     mode,

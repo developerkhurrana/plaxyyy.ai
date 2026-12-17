@@ -108,6 +108,9 @@ export interface Job {
   providerModel?: string;
   /** Provider output awaiting content screening; never exposed to the owner. */
   pendingResultUrl?: string;
+  dispatchStartedAt?: number;
+  /** Classifier allowed the output; only the copy to storage is outstanding. */
+  screenedOkAt?: number;
   /** When the job entered "checking" — bounds how long a result can be held. */
   checkingSince?: number;
   lastScreenAttemptAt?: number;
@@ -126,7 +129,13 @@ export interface Asset {
   kind: AssetKind;
   title: string;
   swatch: string;
-  url?: string; // real generated media URL from the provider; absent in simulated/demo mode
+  /** Short-lived signed URL (or the provider URL in local dev); absent in simulation mode. */
+  url?: string;
+  /** Object key in the private `media` bucket. Server-only. */
+  storagePath?: string;
+  /** Provider's own URL, used only when storage is not configured. Server-only. */
+  providerUrl?: string;
+  quarantined?: boolean;
   ratio: Ratio;
   resolution: Resolution;
   duration?: Duration;
@@ -162,6 +171,9 @@ export interface Order {
   principalId: string;
   packCredits: number;
   amountInr: number;
+  currency: string;
+  provider: string;
+  providerOrderId?: string;
   status: OrderStatus;
   createdAt: number;
   returnJobId?: string;
@@ -196,6 +208,8 @@ export interface ModerationEvent {
   /** Suspected minor: route to the urgent queue / legal reporting workflow. */
   urgent: boolean;
   mediaUrl?: string;
+  /** Object key in the private `quarantine` bucket. */
+  mediaPath?: string;
   prompt: string;
   status: "open" | "reviewing" | "resolved";
   createdAt: number;

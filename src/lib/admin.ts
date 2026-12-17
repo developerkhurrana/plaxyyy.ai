@@ -13,7 +13,7 @@ export interface AdminSessionInfo {
 export async function getAdminSessionInfo(): Promise<AdminSessionInfo | undefined> {
   const store = await cookies();
   const token = store.get(ADMIN_SESSION_COOKIE)?.value;
-  return getAdminSession(token);
+  return await getAdminSession(token);
 }
 
 /** True for any signed-in admin account, regardless of role. */
@@ -38,7 +38,7 @@ export async function signInAdmin(
   email: string,
   password: string,
 ): Promise<AdminSessionInfo | { error: "invalid_credentials" }> {
-  const result = loginAdmin(email, password);
+  const result = await loginAdmin(email, password);
   if ("error" in result) return result;
 
   const store = await cookies();
@@ -55,6 +55,6 @@ export async function signInAdmin(
 export async function signOutAdmin(): Promise<void> {
   const store = await cookies();
   const token = store.get(ADMIN_SESSION_COOKIE)?.value;
-  if (token) logoutAdmin(token);
+  if (token) await logoutAdmin(token);
   store.delete(ADMIN_SESSION_COOKIE);
 }

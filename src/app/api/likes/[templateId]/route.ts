@@ -8,6 +8,6 @@ export async function POST(
 ) {
   const { templateId } = await params;
   const principal = await requirePrincipal();
-  const liked = toggleLike(principal.id, templateId);
+  const liked = await toggleLike(principal.id, templateId);
   return NextResponse.json({ liked });
 }

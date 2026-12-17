@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { createOrder } from "@/lib/store";
+import { createOrder, setOrderProviderRef } from "@/lib/store";
 import { requirePrincipal } from "@/lib/session";
 import { CREDIT_PACKS } from "@/lib/pricing";
+import { getPaymentProvider } from "@/lib/payments";
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
@@ -12,11 +13,18 @@ export async function POST(req: Request) {
   if (principal.kind === "guest") {
     return NextResponse.json({ error: "signin_required" }, { status: 403 });
   }
-  const order = createOrder(principal.id, pack.credits, pack.amountInr);
-  if (typeof body?.returnJobId === "string") order.returnJobId = body.returnJobId;
+  const provider = getPaymentProvider();
+  if (!provider) return NextResponse.json({ error: "checkout_unavailable" }, { status: 503 });
 
-  return NextResponse.json({
-    orderId: order.id,
-    checkoutUrl: `/checkout/pay?order=${order.id}`,
+  const order = await createOrder({
+    principalId: principal.id,
+    packCredits: pack.credits,
+    amountInr: pack.amountInr,
+    provider: provider.id,
+    returnJobId: typeof body?.returnJobId === "string" ? body.returnJobId : undefined,
   });
+  const { providerOrderId, checkoutUrl } = await provider.createCheckout(order);
+  await setOrderProviderRef(order.id, providerOrderId);
+
+  return NextResponse.json({ orderId: order.id, checkoutUrl });
 }

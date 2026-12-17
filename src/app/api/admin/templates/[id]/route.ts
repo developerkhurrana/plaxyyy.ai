@@ -38,7 +38,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (body[field] !== undefined) (input as Record<string, unknown>)[field] = body[field];
   }
 
-  const result = updateTemplate(id, input);
+  const result = await updateTemplate(id, input);
   if ("error" in result) {
     return NextResponse.json({ error: result.error }, { status: result.error === "not_found" ? 404 : 422 });
   }

@@ -46,3 +46,20 @@ Every prompt is checked by built-in rules (`src/lib/moderation.ts`) before a quo
 | `MODERATION_ALLOW_UNSCREENED` | `1` lets outputs through unscreened in local dev only. Ignored in production. |
 
 Blocked prompts and outputs are listed, suspected-minor cases first, at `GET /api/admin/moderation`.
+
+## Database, storage and payments
+
+Data lives in Postgres. The schema is in `supabase/migrations/`.
+
+- **Local dev:** leave `DATABASE_URL` unset. The app runs the migrations on an embedded Postgres (PGlite) automatically. Set `PGLITE_DIR=.pglite` to keep data between restarts.
+- **Production (Supabase):** set the variables below. The server is the only thing that talks to the database; RLS is on with no policies, so the public Supabase API can read nothing.
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Supabase pooler connection string (transaction mode, port 6543). Don't add `sslmode`. |
+| `DATABASE_CA_CERT` | Supabase's CA certificate (PEM) so the connection is verified, not just encrypted. |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Private Storage. Results are copied into the `media` bucket and served via 10-minute signed links; blocked outputs go to `quarantine`. Server-only — never expose the service-role key. |
+| `ADMIN_OWNER_EMAIL/PASSWORD`, `ADMIN_SUPPORT_EMAIL/PASSWORD` | Seed admin accounts on first start. Required in production. |
+| `PAYMENT_PROVIDER` | Payment processor adapter (`src/lib/payments.ts`). Only `simulator` exists today; it is disabled in production unless `PAYMENT_SIMULATOR=1`. |
+
+Credits move only inside database transactions: holds can't overdraw, each job settles exactly once, and each payment event and order grants credits at most once.

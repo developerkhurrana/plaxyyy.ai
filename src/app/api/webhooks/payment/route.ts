@@ -1,19 +1,17 @@
 import { NextResponse } from "next/server";
-import { getOrder, settlePaymentEvent } from "@/lib/store";
+import { settlePaymentEvent } from "@/lib/store";
+import { getPaymentProvider } from "@/lib/payments";
 
-// Simulates an independently-verified processor webhook. A real integration
-// would verify the signature and match stored order/amount/currency before
-// calling settlePaymentEvent; those checks are elided in this prototype.
+// Processor callback. Authenticity is checked by the provider adapter; the
+// store then matches amount/currency to the order and grants credits once.
 export async function POST(req: Request) {
-  const body = await req.json().catch(() => null);
-  const { orderId, eventId } = body ?? {};
-  if (typeof orderId !== "string" || typeof eventId !== "string") {
-    return NextResponse.json({ error: "invalid_body" }, { status: 422 });
-  }
-  const order = getOrder(orderId);
-  if (!order) return NextResponse.json({ error: "unknown_order" }, { status: 404 });
+  const provider = getPaymentProvider();
+  if (!provider) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-  const result = settlePaymentEvent(orderId, eventId);
+  const event = await provider.verifyWebhook(req);
+  if (!event) return NextResponse.json({ error: "invalid_signature" }, { status: 401 });
+
+  const result = await settlePaymentEvent({ provider: provider.id, ...event });
   if (!result.ok) return NextResponse.json({ error: result.reason }, { status: 422 });
   return NextResponse.json({ ok: true });
 }

@@ -24,10 +24,10 @@ export function PayView() {
   async function pay() {
     if (!orderId) return;
     setPaying(true);
-    await fetch("/api/webhooks/payment", {
+    await fetch("/api/checkout/simulate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId, eventId: `evt_${crypto.randomUUID()}` }),
+      body: JSON.stringify({ orderId }),
     });
     setPaying(false);
     setDone(true);

@@ -1,31 +1,21 @@
 import { NextResponse } from "next/server";
-import { getAsset } from "@/lib/store";
+import { assetDownloadUrl, getOwnedAsset } from "@/lib/store";
 import { requirePrincipal } from "@/lib/session";
-import { getDownloadUrl } from "@/lib/spicyapi";
 
+// Redirects to a short-lived signed link on the private media bucket (or, in
+// local dev without storage, the provider's own URL).
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const principal = await requirePrincipal();
-  const asset = getAsset(id);
-  if (!asset || asset.principalId !== principal.id) {
-    return NextResponse.json({ error: "not_found" }, { status: 404 });
-  }
-  if (!asset.url) {
-    return NextResponse.json({ error: "no_file" }, { status: 404 });
-  }
+  const asset = await getOwnedAsset(id, principal.id);
+  if (!asset) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-  // Provider-mode assets get a freshly minted, short-lived signed link per the
-  // PRD's "private object storage, short-lived download links" requirement,
-  // instead of handing out the permanent provider CDN URL. Falls back to that
-  // URL if the signing call fails (its field shape is unverified — see the
-  // header comment in spicyapi.ts).
-  if (process.env.SPICYAPI_API_KEY) {
-    try {
-      const { url } = await getDownloadUrl(asset.url);
-      return NextResponse.redirect(url);
-    } catch (err) {
-      console.error("[spicyapi] download-url signing failed, falling back to stored url", id, err);
-    }
+  try {
+    const url = await assetDownloadUrl(asset);
+    if (!url) return NextResponse.json({ error: "no_file" }, { status: 404 });
+    return NextResponse.redirect(url);
+  } catch (err) {
+    console.error("[storage] download signing failed", id, (err as Error).message);
+    return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503 });
   }
-  return NextResponse.redirect(asset.url);
 }

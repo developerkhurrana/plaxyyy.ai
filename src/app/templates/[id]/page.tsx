@@ -9,7 +9,7 @@ export default async function TemplateDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const template = getTemplate(id);
+  const template = await getTemplate(id);
   if (!template) notFound();
 
   const startingCost = startingCostForTemplate(template);

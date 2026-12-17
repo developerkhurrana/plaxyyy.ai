@@ -8,6 +8,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "invalid_body" }, { status: 422 });
   }
   const principal = await requirePrincipal();
-  const report = reportAsset(principal.id, body.assetId, body.reason);
+  const report = await reportAsset(principal.id, body.assetId, body.reason);
   return NextResponse.json({ report }, { status: 202 });
 }

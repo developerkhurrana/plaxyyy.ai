@@ -7,7 +7,7 @@ export async function GET() {
   if (!(await requireRole(["support", "admin"]))) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
-  return NextResponse.json({ items: listAllTemplatesForAdmin() });
+  return NextResponse.json({ items: await listAllTemplatesForAdmin() });
 }
 
 export async function POST(req: Request) {
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   const isToggle =
     typeof body.id === "string" && typeof body.disabled === "boolean" && Object.keys(body).length === 2;
   if (isToggle) {
-    const template = setTemplateDisabled(body.id, body.disabled);
+    const template = await setTemplateDisabled(body.id, body.disabled);
     if (!template) return NextResponse.json({ error: "not_found" }, { status: 404 });
     console.log(`[admin] ${session.email} ${body.disabled ? "paused" : "published"} template ${template.id}`);
     return NextResponse.json({ template });
@@ -58,7 +58,7 @@ export async function POST(req: Request) {
     allowedDurations: Array.isArray(body.allowedDurations) ? body.allowedDurations : undefined,
     baseCostOverride: typeof body.baseCostOverride === "number" ? body.baseCostOverride : null,
   };
-  const result = createTemplate(input);
+  const result = await createTemplate(input);
   if ("error" in result) {
     return NextResponse.json({ error: result.error }, { status: result.error === "id_taken" ? 409 : 422 });
   }

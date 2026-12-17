@@ -4,6 +4,6 @@ import { requirePrincipal } from "@/lib/session";
 
 export async function GET() {
   const principal = await requirePrincipal();
-  const ledger = listLedger(principal.id);
+  const ledger = await listLedger(principal.id);
   return NextResponse.json({ principal, ledger });
 }
