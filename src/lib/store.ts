@@ -79,7 +79,7 @@ function tpl(
   };
 }
 
-const TEMPLATES: Template[] = [
+export const SEED_TEMPLATES: Template[] = [
   tpl("t1", "Moonlit Duet", "A fictional starlit encounter template.", "video", ["trending", "video"], "from-violet-500 to-fuchsia-600", "Neutral camera, slow push-in on a fictional adult couple on a moonlit balcony; gentle slow-dance motion, fabric and hair drifting in a light breeze, soft rim light from the moon, 8 seconds, cinematic depth of field.", 1),
   tpl("t2", "Neon Muse", "Cyberpunk-styled fictional portrait.", "image", ["trending", "picture", "free-trial"], "from-cyan-500 to-blue-600", "Fictional adult subject lit by magenta and cyan neon signage, rain-slicked city backdrop, reflective wet-look jacket, confident three-quarter pose, shallow depth of field, cyberpunk portrait photography style.", 2),
   tpl("t3", "Garden Reverie", "Soft daylight fictional character scene.", "image", ["new", "picture"], "from-emerald-400 to-teal-600", "Fictional adult subject seated in a sunlit botanical garden, soft diffused daylight, pastel florals in the background, relaxed candid pose, shallow depth of field, warm natural color grade.", 3),
@@ -102,7 +102,7 @@ const g = globalThis as unknown as { __pxxStoreReady?: Promise<void> };
 
 async function seed(): Promise<void> {
   const db = await getDb();
-  for (const t of TEMPLATES) {
+  for (const t of SEED_TEMPLATES) {
     await db.query(
       `insert into templates (id, data, disabled, sort_order, tags, created_at, updated_at)
        values ($1, $2::jsonb, $3, $4, $5, $6, $6)
